@@ -27,6 +27,15 @@ RULE_TEXT = {
     "INTENTOS_FALLIDOS": "varios intentos de ingreso fallidos en la última hora",
     "RED_MULA": "el destino recibe en 24 h de varios clientes que le envían por primera vez (posible cuenta mula)",
 }
+# Qué decide cada regla (para la guía de analistas; los umbrales no se publican)
+RULE_ACCION = {
+    "LISTA_RESTRICTIVA": "rechazar si el destino es de otra entidad o un comercio; desafiar si es una cuenta Yuma",
+    "SIM_RECIENTE": "retener",
+    "DISPOSITIVO_Y_DESTINO_NUEVOS": "desafiar",
+    "CLAVE_Y_DESTINO_NUEVO": "desafiar",
+    "INTENTOS_FALLIDOS": "desafiar",
+    "RED_MULA": "desafiar",
+}
 
 
 def load_rule_data() -> dict:

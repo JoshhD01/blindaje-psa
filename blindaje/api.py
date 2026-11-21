@@ -15,10 +15,12 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel, Field
 
 from blindaje import config
+from blindaje.api_analistas import router as router_analistas
 from blindaje.audit import AuditLog
 from blindaje.engine import BlindajeEngine
 from blindaje.features import TIPOS_DESTINO, TIPOS_OPERACION
@@ -87,6 +89,7 @@ async def lifespan(_app: FastAPI):
     global engine
     audit = AuditLog()
     engine = BlindajeEngine(audit=audit)
+    _app.state.engine = engine
     print(f"BLINDAJE PSA listo · modelo {engine.scorer.version} · estado {engine.store.backend} · "
           f"reglas {engine.rules.version}")
     yield
@@ -144,3 +147,20 @@ def salud():
 @app.get("/metrics")
 def metrics():
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+# ───────────── Interfaz de analistas (web/) ─────────────
+app.include_router(router_analistas)
+
+WEB = config.ROOT / "web" / "dist"
+
+
+@app.get("/app/{ruta:path}", include_in_schema=False)
+def interfaz_web(ruta: str = ""):
+    """Sirve la web compilada (npm run build en web/). Toda ruta desconocida devuelve index.html (rutas del cliente)."""
+    if not WEB.exists():
+        raise HTTPException(404, "La interfaz no está compilada: cd web && npm install && npm run build")
+    archivo = (WEB / ruta).resolve()
+    if ruta and archivo.is_file() and WEB.resolve() in archivo.parents:
+        return FileResponse(archivo)
+    return FileResponse(WEB / "index.html")

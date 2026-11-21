@@ -13,6 +13,12 @@ Esta lista recoge lo que el PLAN y el VSM nombran y que **no** quedó construido
 - **VSM:** paso del mapa de flujo de valor (`PLAN.md §0`): 1 capturar · 2 enriquecer · 3 calificar · 4 explicar · 5 decidir · 6 revisar · 7 aprender · 8 vigilar · 9 proteger y cumplir.
 - **Estado:** Abierta · En curso · Cerrada (con fecha y commit).
 
+## Deudas críticas abiertas
+
+| ID | Deuda y evidencia | Rol | Esf. | Criterio de cierre | VSM | Estado |
+|---|---|---|---|---|---|---|
+| D2-01 | **El ingreso por código de Supabase falla y no está conectado a las interfaces.** Reportado el 2026-11-21: el código de verificación no funciona en el proyecto real (falta el mensaje exacto de *Logs → Auth*). Mientras tanto la interfaz de analistas (`web/`) y sus endpoints (`/v1/analista/*`) identifican al analista con la cabecera `X-Analista`, sin autenticación: solo es aceptable porque la API escucha en 127.0.0.1. Causas a revisar en orden: (1) el hook de access token falla y bloquea `verify` ("Error running hook"); (2) la plantilla sigue enviando el enlace y no `{{ .Token }}`; (3) el largo del código configurado no coincide con el que se teclea; (4) el CAPTCHA está activo y la prueba no envía `captchaToken`; (5) el código venció (*Email OTP Expiration*). | Seguridad + Backend | M | Ingreso de punta a punta con código en el proyecto real; la web pide el código y solo abre con rol `analista` (`mi_rol()`); la API verifica el JWT de Supabase en `/v1/analista/*` y deja de aceptar `X-Analista`; prueba automatizada del flujo. | 5, 6, 9 | Abierta |
+
 ## Deudas del MVP (Fase 1)
 
 **Las 15 quedaron cerradas el 2026-11-21** en la rama `deudas-fase1`. Cómo se resolvió cada una, la evidencia y lo

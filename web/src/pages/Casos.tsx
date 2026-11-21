@@ -1,0 +1,194 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Ayuda, ErrorBloque, Esqueleto, PillDecision, nombreDecision } from "../components/Comunes";
+import { api, type FiltrosCola } from "../lib/api";
+import { fechaHora, miles, pesos, probabilidad } from "../lib/formato";
+import { usePreferencias } from "../lib/preferencias";
+
+const PAGINA = 50;
+const NOMBRE_TIPO: Record<string, string> = {
+  transferencia_inmediata: "Transferencia inmediata", pago_qr: "Pago QR", retiro_corresponsal: "Retiro en corresponsal",
+  retiro_cajero: "Retiro en cajero", pago_servicios: "Pago de servicios", recarga_celular: "Recarga de celular",
+  compra_tarjeta_virtual: "Compra con tarjeta virtual",
+};
+
+export function Casos() {
+  const { incluirPruebas } = usePreferencias();
+  const [params, setParams] = useSearchParams();
+  const navegar = useNavigate();
+  const [mostrar, setMostrar] = useState(PAGINA);
+
+  const decision = params.get("decision") ?? "";
+  const tipo = params.get("tipo") ?? "";
+  const origen = params.get("origen") ?? "todos";
+  const texto = params.get("texto") ?? "";
+  const montoMin = Number(params.get("monto_min") ?? 0) || 0;
+
+  const cambiar = (clave: string, valor: string) => {
+    const p = new URLSearchParams(params);
+    if (!valor || valor === "todos" || valor === "0") p.delete(clave);
+    else p.set(clave, valor);
+    setParams(p, { replace: true });
+    setMostrar(PAGINA);
+  };
+
+  const filtros: FiltrosCola = {
+    decision: decision ? [decision] : [], tipo: tipo ? [tipo] : [], origen, texto, monto_min: montoMin,
+    incluir_pruebas: incluirPruebas, limite: mostrar,
+  };
+  const q = useQuery({ queryKey: ["casos", filtros], queryFn: () => api.casos(filtros), placeholderData: keepPreviousData });
+  const d = q.data;
+  const hayFiltros = Boolean(tipo || texto || montoMin || origen !== "todos");
+
+  const tarjetas = [
+    { valor: "", nombre: "Todos los pendientes", n: d?.conteos.todos },
+    { valor: "retener", nombre: "Retenidas", n: d?.conteos.retener },
+    { valor: "rechazar", nombre: "Rechazadas", n: d?.conteos.rechazar },
+  ];
+
+  return (
+    <>
+      <div className="titulo">
+        <div>
+          <h1>Cola de revisión</h1>
+          <p className="sub">
+            Operaciones retenidas o rechazadas que esperan a un analista, de la más urgente a la menos urgente.{" "}
+            <Ayuda titulo="Cómo se ordena">
+              Por monto en riesgo: probabilidad de fraude × monto. Si una regla dura detuvo la operación, la probabilidad es al menos la precisión que esa
+              regla tuvo en validación.
+            </Ayuda>
+          </p>
+        </div>
+      </div>
+
+      <div className="conteos mb-5" role="group" aria-label="Filtrar por decisión">
+        {tarjetas.map((t) => (
+          <button key={t.nombre} className="conteo" aria-pressed={decision === t.valor} onClick={() => cambiar("decision", t.valor)}>
+            <span className="etiqueta">{t.nombre}</span>
+            <span className="valor num">{t.n == null ? "—" : miles(t.n)}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="mb-5 flex flex-wrap items-end gap-4">
+        <div className="campo" style={{ width: 260 }}>
+          <label htmlFor="f-texto">Operación, cliente o destino</label>
+          <input id="f-texto" className="control" defaultValue={texto} placeholder="T00081518, C01020, EXT99413…" onKeyDown={(e) => e.key === "Enter" && cambiar("texto", (e.target as HTMLInputElement).value.trim())} onBlur={(e) => e.target.value.trim() !== texto && cambiar("texto", e.target.value.trim())} />
+        </div>
+        <div className="campo" style={{ width: 220 }}>
+          <label htmlFor="f-tipo">Tipo de operación</label>
+          <select id="f-tipo" className="control" value={tipo} onChange={(e) => cambiar("tipo", e.target.value)}>
+            <option value="">Todos</option>
+            {(d?.tipos ?? []).map((t) => (
+              <option key={t} value={t}>
+                {NOMBRE_TIPO[t] ?? t}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="campo" style={{ width: 190 }}>
+          <label htmlFor="f-origen" className="flex items-center gap-1.5">
+            Quién la detuvo
+          </label>
+          <select id="f-origen" className="control" value={origen} onChange={(e) => cambiar("origen", e.target.value)}>
+            <option value="todos">Modelo o reglas</option>
+            {(d?.origenes ?? []).map((o) => (
+              <option key={o} value={o}>
+                {o[0].toUpperCase() + o.slice(1)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="campo" style={{ width: 170 }}>
+          <label htmlFor="f-monto">Monto mínimo (COP)</label>
+          <select id="f-monto" className="control" value={String(montoMin)} onChange={(e) => cambiar("monto_min", e.target.value)}>
+            {[0, 100_000, 500_000, 1_000_000, 2_000_000].map((m) => (
+              <option key={m} value={m}>
+                {m ? pesos(m) : "Cualquiera"}
+              </option>
+            ))}
+          </select>
+        </div>
+        {hayFiltros && (
+          <button className="btn texto" onClick={() => { setParams(decision ? { decision } : {}, { replace: true }); setMostrar(PAGINA); }}>
+            Quitar filtros
+          </button>
+        )}
+        <span className="ml-auto small muted num">{d ? `${miles(Math.min(d.total, d.casos.length))} de ${miles(d.total)} casos` : ""}</span>
+      </div>
+
+      {q.isError && <ErrorBloque error={q.error} reintentar={() => q.refetch()} />}
+      <div style={{ overflowX: "auto" }}>
+        <table className="tabla" style={{ minWidth: 980 }} aria-busy={q.isFetching}>
+          <thead>
+            <tr>
+              <th>Operación</th>
+              <th>Cliente → destino</th>
+              <th>Motivo principal</th>
+              <th className="der">Monto</th>
+              <th className="der">Prob. de fraude</th>
+              <th>Modelo</th>
+              <th className="der">Decisión</th>
+            </tr>
+          </thead>
+          <tbody>
+            {q.isPending &&
+              [0, 1, 2, 3, 4, 5].map((i) => (
+                <tr key={i}>
+                  {[110, 150, 260, 90, 70, 70, 80].map((w, j) => (
+                    <td key={j}>
+                      <Esqueleto ancho={w} alto={14} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            {d?.casos.map((k) => (
+              <tr key={k.id_transaccion} onClick={() => navegar(`/casos/${k.id_transaccion}`)}>
+                <td>
+                  <div className="dos-lineas">
+                    <Link to={`/casos/${k.id_transaccion}`} className="id" onClick={(e) => e.stopPropagation()}>
+                      {k.id_transaccion}
+                    </Link>
+                    <span className="linea2">
+                      {k.operacion} · {fechaHora(k.fecha_hora)}
+                    </span>
+                  </div>
+                </td>
+                <td>
+                  <span className="id">{k.id_cliente}</span> <span className="muted">→</span> <span className="id">{k.id_destino}</span>
+                </td>
+                <td style={{ maxWidth: 320 }}>
+                  <div className="dos-lineas">
+                    <span className="recorta">{k.razones[0] ?? "—"}</span>
+                    <span className="linea2">{k.reglas.length ? `${k.reglas.length === 1 ? "1 regla" : `${k.reglas.length} reglas`} · ${k.origen}` : k.origen}</span>
+                  </div>
+                </td>
+                <td className="der num">{pesos(k.monto_cop)}</td>
+                <td className="der num">{probabilidad(k.riesgo)}</td>
+                <td className="muted">{nombreDecision(k.nivel_modelo)}</td>
+                <td className="der">
+                  <PillDecision d={k.decision} />
+                </td>
+              </tr>
+            ))}
+            {d && d.casos.length === 0 && (
+              <tr style={{ cursor: "default" }}>
+                <td colSpan={7}>
+                  <p className="vacio">{hayFiltros || decision ? "Ningún caso cumple estos filtros." : "No hay casos pendientes. La cola está al día."}</p>
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {d && d.casos.length < d.total && (
+        <div className="mt-4 flex justify-center">
+          <button className="btn" onClick={() => setMostrar((m) => m + PAGINA)} disabled={q.isFetching}>
+            Mostrar {miles(Math.min(PAGINA, d.total - d.casos.length))} más
+          </button>
+        </div>
+      )}
+    </>
+  );
+}

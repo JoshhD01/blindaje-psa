@@ -36,6 +36,23 @@ NOMBRES = {
 NOMBRES.update({f"op_{t}": "operación: " + t.replace("_", " ") for t in TIPOS_OPERACION})
 NOMBRES.update({f"dest_tipo_{t}": "tipo de destino: " + t.replace("_", " ") for t in TIPOS_DESTINO})
 
+# Grupos en el orden en que el analista los lee (mismo orden que features.py)
+GRUPOS = {
+    "La operación": ["log_monto", "hora", "madrugada", "destino_nuevo", "dispositivo_nuevo", "cambio_clave_24h",
+                     "cambio_sim_48h", "ip_departamento_distinto", "log_antiguedad_cuenta"]
+                    + [f"op_{t}" for t in TIPOS_OPERACION] + [f"dest_tipo_{t}" for t in TIPOS_DESTINO],
+    "Comportamiento del cliente": ["ratio_monto_saldo", "monto_vs_mediana", "monto_vs_p95", "log_n_historial",
+                                   "n_ops_10m", "n_salidas_1h", "n_salidas_24h", "log_acumulado_salidas_24h",
+                                   "destinos_nuevos_24h", "destinos_distintos_1h"],
+    "Toma de cuenta": ["fallidos_1h", "fallidos_24h", "min_desde_registro_disp", "min_desde_cambio_clave",
+                       "min_desde_cambio_sim", "dispositivos_7d", "dispositivo_conocido", "secuencia_toma_cuenta"],
+    "Red de cuentas": ["dest_remitentes_24h", "dest_remitentes_7d", "dest_victimas_nuevas_24h", "dest_es_cuenta_yuma",
+                       "dest_log_antiguedad", "origen_log_entradas_24h", "origen_remitentes_24h",
+                       "ratio_salida_entradas", "dest_en_lista"],
+    "Modelo": ["anomalia_iforest"],
+}
+_GRUPO_DE = {v: g for g, vs in GRUPOS.items() for v in vs}
+
 BINARIAS = {"madrugada", "destino_nuevo", "dispositivo_nuevo", "cambio_clave_24h", "cambio_sim_48h",
             "ip_departamento_distinto", "dispositivo_conocido", "secuencia_toma_cuenta", "dest_es_cuenta_yuma",
             "dest_en_lista"} | {f"op_{t}" for t in TIPOS_OPERACION} | {f"dest_tipo_{t}" for t in TIPOS_DESTINO}
@@ -63,6 +80,10 @@ def _pesos(v: float) -> str:
 
 def nombre(variable: str) -> str:
     return NOMBRES.get(variable, variable)
+
+
+def grupo(variable: str) -> str:
+    return _GRUPO_DE.get(variable, "Otras")
 
 
 def valor(variable: str, v: float) -> str:

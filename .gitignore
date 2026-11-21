@@ -21,3 +21,7 @@ loadtest/*_stats*.csv
 
 # Paquete del reto: datos bajo acuerdo de confidencialidad y material de organizadores. No sale del entorno.
 Caso_de_estudio_Yuma_Pay/
+
+# Herramientas locales de diseño (tasteskill) y material del reto en imágenes
+.taste-skill/
+docs/*.jpeg

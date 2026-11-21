@@ -1,0 +1,103 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Qué es
+
+BLINDAJE PSA: motor antifraude en tiempo real para Yuma Pay (organización ficticia de una hackatón). Califica cada
+operación **antes de autorizarla** y responde `aprobar` / `desafiar` / `retener` / `rechazar` con puntaje, razones en
+español y mensaje al cliente. **Nunca bloquea cuentas**: eso lo decide un analista en la consola. Código, nombres,
+mensajes y documentación en español; la marca propia es "BLINDAJE PSA" (paquete `blindaje`, variables `BLINDAJE_*`).
+
+Documentos de referencia: `PLAN.md` (plan, comandos, resultados, guion de demo), `deudas.md` (backlog por fase),
+`SOLUCION_DEUDAS_FASE1.md` (cómo se cerró la Fase 1 y qué hace hoy el sistema), `supabase/README.md` (ingreso y roles).
+
+## Reglas del proyecto
+
+- `Caso_de_estudio_Yuma_Pay/` es el paquete del reto, bajo NDA y fuera de git. **No leer ni usar `00_Organizadores/`**
+  (muestra cómo se simuló el fraude). No modificar su contenido (por ejemplo, el sandbox `04_Sandbox_API/mock_api.py`
+  escucha solo en 127.0.0.1 a propósito; en Docker el puente comparte su red).
+- Nunca versionar `data/`, `models/`, `policies/data.json` (umbrales reales) ni `.env`. En documentos y demos usar
+  `config/*.example.json`.
+- Evaluación honesta: entrenamiento may–jul, calibración/umbrales en agosto, **solo se decide sep–oct**
+  (`config.TRAIN_END`, `config.VALID_END`). No mezclar ventanas.
+
+## Comandos (Windows, PowerShell; `.venv` con Python 3.13)
+
+```powershell
+pip install -r requirements-dev.txt            # núcleo + ruff + pytest-cov (requirements-infra.txt: Valkey/Postgres/Kafka)
+python -m ruff check .                         # lint (ruff.toml); debe quedar en 0
+python -m pytest                               # todo
+python -m pytest tests/test_cola.py::test_filtros          # una prueba
+python -m pytest -m integracion                # necesita `docker compose up -d valkey opa`
+python -m pytest -m "not integracion" --cov=blindaje --cov=console
+
+python -m blindaje.train                       # ~20 s → models/ (modelo, umbrales, report.json); determinista
+python -m blindaje.warm_state                  # estado hasta 2026-09-01 → data/state_snapshot.pkl (y Valkey si BLINDAJE_STATE=valkey)
+$env:BLINDAJE_MODO_PRUEBAS="1"; uvicorn blindaje.api:app --host 127.0.0.1 --port 8000
+python Caso_de_estudio_Yuma_Pay\04_Sandbox_API\mock_api.py   # sandbox :8080
+python -m blindaje.bridge --mostrar [--limite 500]           # evaluación oficial sep–oct (~20 min)
+streamlit run console\app.py                   # consola :8501 (correr desde la raíz: lee .streamlit/config.toml)
+python probar_casos.py [--api URL] [--infra]   # 16 casos de punta a punta + contrato HTTP + servicios Docker
+python -m loadtest.carga_abierta --tps 150 --segundos 60     # evidencia de carga (Locust mide su propia cola)
+
+docker compose up -d                           # infraestructura opcional
+docker compose --profile app up -d --build     # API + consola en contenedores (perfiles: app, evaluacion, carga)
+MSYS_NO_PATHCONV=1 docker compose run --rm opa test /policies -v   # reglas Rego (Git Bash)
+sh supabase/pruebas/correr.sh                  # migración de Supabase + 9 pruebas en un Postgres desechable
+```
+
+Trampas del entorno:
+- Usar `127.0.0.1`, nunca `localhost` (Windows intenta IPv6 primero: ~2 s por conexión).
+- En Git Bash, rutas que empiezan con `/` (p. ej. `/policies`, `/app/...`) necesitan `MSYS_NO_PATHCONV=1`.
+- `PYTHONIOENCODING=utf-8` para ver acentos en la terminal.
+- Heredocs de bash con comillas anidadas fallan en esta herramienta: para parches o scripts largos, escribir un
+  archivo `.py` y ejecutarlo.
+- Pruebas sin los datos del caso o sin `models/` se saltan con motivo (así corre el CI); no es un fallo.
+
+## Arquitectura
+
+**Flujo de una operación** (`POST /v1/score` → `blindaje/engine.py::BlindajeEngine.score`):
+estado vivo (`state.py`) → variables (`features.compute`) → Isolation Forest + XGBoost (`model.Scorer.score_fast`) →
+nivel del modelo por umbrales → reglas duras (`rules.py`) → gana la más estricta (`decision.combine`) → razones SHAP
+(`reasons.py`) → actualizar estado → bitácora en segundo plano (`audit.py`).
+
+Invariantes que cruzan archivos:
+- **`features.py` es la única fuente de verdad de las variables.** El mismo código corre al entrenar
+  (`replay.build_features`, recorrido temporal con `datos.stream`) y en línea (`engine.py`). Las variables se calculan
+  con el estado ANTERIOR y luego se actualiza el estado. `tests/test_features.py` verifica que no hay información del
+  futuro y la paridad entrenamiento ↔ línea. Agregar o cambiar una variable obliga a reentrenar (`Scorer` valida que
+  `metadata.json["features"] == MODEL_FEATURES`). Variables prohibidas por no discriminación: departamento, edad,
+  departamento de la IP en bruto, saldo en bruto, tipo de cliente.
+- **Reglas duras en dos lenguajes:** `blindaje/rules.py::evaluate_rules` ≡ `policies/blindaje.rego` (mismo contrato
+  `{"txn", "f"}` → `{"acciones"}`). Una regla nueva va en ambos, en `USED_FEATURES`, en `RULE_TEXT`, en
+  `config/opa-data.example.json` (+ `policies/data.json` local), en `tests/test_rules_decision.py` y en
+  `policies/blindaje_test.rego`. La prueba de integración `test_python_y_opa_deciden_igual` compara ambas. Con
+  `BLINDAJE_RULES=opa`, si OPA no responde en 50 ms decide el modelo y la respuesta lleva `reglas_ok=false`.
+- **Dos escalas de puntaje:** los umbrales (`models/thresholds.json`) se aplican a la probabilidad **cruda**; el
+  `puntaje` que se muestra es **calibrado** (isotónica). Una retenida puede mostrar 3 %. La consola ordena por
+  `max(puntaje, precisión de las reglas activadas) × monto` (`blindaje/cola.py`; precisiones en
+  `report.json["precision_reglas_validacion"]`).
+- **Estado vivo:** `MemoryStore` (por defecto, snapshot pickle) o `ValkeyStore` (`BLINDAJE_STATE=valkey`, escrituras
+  atómicas con WATCH/MULTI y reintentos con jitter). Ambos implementan `read`, `update_txn`, `update_event`,
+  `add_lista`, `reload`. La memoria es por proceso: varios workers exigen Valkey.
+- **Bitácora:** `AuditLog` encola y escribe en lotes en un hilo (SQLite por defecto, Postgres con
+  `BLINDAJE_AUDIT=postgres`); las contribuciones SHAP de las aprobadas se calculan ahí en lote. Columnas nuevas van en
+  `audit.COLUMNS`, `SQLITE_SCHEMA`, `infra/postgres/init.sql` y `MIGRACIONES` (migración idempotente al arrancar).
+- **Consola** (`console/app.py`, Streamlit): la lógica pura (origen, prioridad, filtros, formatos es-CO) vive en
+  `blindaje/cola.py`; nombres y valores legibles de variables en `blindaje/variables.py`. Se prueba con
+  `streamlit.testing.v1.AppTest` (`tests/test_console.py`) parcheando `config.SQLITE_PATH` / `MODELS_DIR` / `API_URL`.
+- **Configuración:** todo por variables de entorno en `blindaje/config.py` (carga `.env` sin pisar lo ya definido).
+  `POST /v1/estado/recargar` solo existe con `BLINDAJE_MODO_PRUEBAS=1`; el puente lo necesita para no contaminar las
+  métricas.
+- **Evidencia:** `bridge.py` escribe `models/sandbox_metrics.json` solo en corridas completas; con `--limite` va a
+  `sandbox_metrics_demo.json`. `train.py` escribe `models/report.json` (línea base, sep–oct, equidad, puerta de calidad).
+- **Supabase** (`supabase/`): ingreso sin contraseña con código por correo y roles `usuario` / `analista` /
+  `administrador`. Los permisos se comprueban contra la tabla `roles_usuario` (`public.tiene_rol`, `public.mi_rol`), no
+  contra el JWT; el JWT lleva `user_role` solo para elegir interfaz. Una sesión abierta con contraseña (claim `amr`) no
+  recibe permisos. Aún no está conectado a la consola ni a la API.
+
+## Git
+
+Rama principal `main`; trabajo en ramas (`deudas-fase1`, `auth-supabase`). Commits atómicos estilo Conventional
+Commits en español, referenciando el ID de deuda (`D1-NN`) cuando aplica. Sin remoto configurado todavía.

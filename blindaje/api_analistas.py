@@ -1,0 +1,241 @@
+"""Endpoints de la interfaz de analistas (web/): resumen, cola, detalle, revisión, historial y guía.
+
+    GET  /v1/analista/resumen            métricas del motor, cola y revisiones (tablero de inicio)
+    GET  /v1/analista/casos              cola priorizada con filtros y conteos
+    GET  /v1/analista/casos/{id}         detalle de una decisión: razones, reglas, variables y SHAP
+    POST /v1/analista/casos/{id}/revision  legítima o fraude confirmado (con bloqueo opcional)
+    GET  /v1/analista/revisados          historial de revisiones
+    GET  /v1/analista/glosario           guía: decisiones, orígenes, reglas y variables
+
+Identidad del analista: por ahora la cabecera X-Analista (DEUDA CRÍTICA D2-01: reemplazar por el JWT de Supabase
+con rol analista; mientras tanto la API solo escucha en 127.0.0.1).
+"""
+from __future__ import annotations
+
+import json
+import re
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+
+from blindaje import config
+from blindaje.bitacora import Bitacora, CasoNoEncontrado, CasoNoRevisable, CasoYaRevisado, razones_frecuentes
+from blindaje.cola import DECISIONES, MODALIDADES, OPERACIONES, ORIGENES, filtrar, precision_reglas, preparar, riesgo
+from blindaje.cola import origen as origen_de
+from blindaje.datos import LISTABLE_RE
+from blindaje.rules import RULE_ACCION, RULE_TEXT
+from blindaje.variables import GRUPOS, etiqueta, grupo, nombre, valor
+
+router = APIRouter(prefix="/v1/analista", tags=["analistas"])
+
+DESCRIPCION_DECISION = {
+    "aprobar": "La operación sigue sin fricción para el cliente.",
+    "desafiar": "Se le pide al cliente confirmar con la biometría de la app. No llega a la cola de analistas.",
+    "retener": "La operación se detiene hasta que un analista la revise. El dinero sigue en la cuenta del cliente.",
+    "rechazar": "El destino fue reportado por fraude confirmado: la operación no se hace. El analista confirma.",
+}
+DESCRIPCION_ORIGEN = {
+    "modelo": "El modelo por sí solo detenía la operación y no se activó ninguna regla.",
+    "reglas": "El modelo la habría dejado pasar (o solo desafiar); una regla dura la detuvo.",
+    "modelo y reglas": "El modelo ya la detenía y además se activaron reglas que lo confirman.",
+    "reglas (registro sin nivel)": "Registro anterior a que se guardara el nivel del modelo; se activaron reglas.",
+}
+
+
+# ───────────── dependencias ─────────────
+
+def bitacora(request: Request) -> Bitacora:
+    audit = getattr(request.app.state.engine, "audit", None)
+    if audit is None:
+        raise HTTPException(503, "La API corre sin bitácora")
+    return Bitacora(audit.sink)
+
+
+def analista(x_analista: str | None = Header(default=None, max_length=80)) -> str:
+    nombre_ = (x_analista or "").strip()
+    if not nombre_:
+        raise HTTPException(401, "Falta la identidad del analista (cabecera X-Analista)")
+    return nombre_
+
+
+BitacoraDep = Annotated[Bitacora, Depends(bitacora)]
+AnalistaDep = Annotated[str, Depends(analista)]
+
+
+def _evaluacion() -> dict | None:
+    rep_p, sb_p = config.MODELS_DIR / "report.json", config.MODELS_DIR / "sandbox_metrics.json"
+    if not rep_p.exists():
+        return None
+    rep = json.loads(rep_p.read_text(encoding="utf-8"))
+    base, esc = rep["linea_base_motor_actual_prueba"], rep["blindaje_prueba"]
+    sb = json.loads(sb_p.read_text(encoding="utf-8")) if sb_p.exists() else None
+    oficial = sb if sb and sb.get("corrida", "completa") == "completa" else None
+    fuente = oficial or esc["sandbox"]
+    return {
+        "ventana": rep["ventanas"]["prueba"],
+        "medido_por": "sandbox oficial" if oficial else "reporte de entrenamiento",
+        "motor_actual": {"falsos_positivos_pct": base["falsos_positivos_pct"],
+                         "fraude_detectado_pct": base["fraude_detectado_pct"],
+                         "monto_protegido_pct": base["monto_fraude_protegido_pct"],
+                         "alertas": base["marcadas"], "operaciones": base["operaciones"]},
+        "blindaje": {"falsos_positivos_pct": fuente["falsos_positivos_pct"],
+                     "fraude_detectado_pct": fuente["fraude_detectado_pct"],
+                     "monto_protegido_pct": fuente["monto_fraude_protegido_pct"],
+                     "alertas": esc["solo_retener"]["alertas_a_analista"], "operaciones": esc["operaciones"],
+                     "fraudes": esc["fraudes"],
+                     "latencia_p99_ms": oficial.get("latencia_ms_p99") if oficial else None},
+        "por_modalidad": [{"modalidad": MODALIDADES.get(m, m), "motor_actual_pct": base["por_modalidad_pct"].get(m),
+                           "blindaje_pct": v} for m, v in esc["por_modalidad_detectado_pct"].items()],
+        "friccion": esc["friccion"],
+        "modelo": rep["version_modelo"],
+    }
+
+
+def _cola(bit: Bitacora, incluir_pruebas: bool):
+    return preparar(bit.pendientes(incluir_pruebas), precision_reglas(config.MODELS_DIR))
+
+
+def _resumen_caso(r: dict) -> dict:
+    return {"id_transaccion": r["id_transaccion"], "fecha_hora": r["fecha_hora"], "id_cliente": r["id_cliente"],
+            "id_destino": r["id_destino"], "tipo_operacion": r["tipo_operacion"], "operacion": r["operacion"],
+            "monto_cop": int(r["monto_cop"]), "decision": r["decision"],
+            "nivel_modelo": r["nivel_modelo"] if isinstance(r["nivel_modelo"], str) else None,
+            "puntaje": round(float(r["puntaje"]), 4), "riesgo": round(float(r["riesgo"]), 4),
+            "prioridad": round(float(r["prioridad"])), "origen": r["origen"], "razones": r["razones_l"],
+            "reglas": r["reglas_l"]}
+
+
+# ───────────── endpoints ─────────────
+
+@router.get("/resumen")
+def resumen(bit: BitacoraDep, incluir_pruebas: bool = False):
+    cola = _cola(bit, incluir_pruebas)
+    totales = bit.totales(incluir_pruebas)
+    return {
+        "cola": {"pendientes": int(len(cola)),
+                 "retener": int((cola["decision"] == "retener").sum()) if len(cola) else 0,
+                 "rechazar": int((cola["decision"] == "rechazar").sum()) if len(cola) else 0,
+                 "monto_cop": int(cola["monto_cop"].sum()) if len(cola) else 0,
+                 "monto_en_riesgo_cop": int(round(cola["prioridad"].sum())) if len(cola) else 0,
+                 "por_origen": {o: int((cola["origen"] == o).sum()) for o in ORIGENES
+                                if len(cola) and (cola["origen"] == o).any()},
+                 "razones_frecuentes": razones_frecuentes(cola),
+                 "primeros": [_resumen_caso(r) for r in cola.head(5).to_dict("records")]},
+        "revisiones": bit.conteo_etiquetas(incluir_pruebas),
+        "motor": totales,
+        "por_dia": bit.por_dia(incluir_pruebas),
+        "evaluacion": _evaluacion(),
+    }
+
+
+@router.get("/casos")
+def casos(bit: BitacoraDep,
+          decision: Annotated[list[Literal["retener", "rechazar"]], Query()] = [],  # noqa: B006 — FastAPI copia el valor
+          tipo: Annotated[list[str], Query()] = [],  # noqa: B006
+          monto_min: Annotated[int, Query(ge=0)] = 0,
+          texto: Annotated[str, Query(max_length=60)] = "",
+          origen: str = "todos",
+          incluir_pruebas: bool = False,
+          limite: Annotated[int, Query(ge=1, le=500)] = 50,
+          desde: Annotated[int, Query(ge=0)] = 0):
+    cola = _cola(bit, incluir_pruebas)
+    if cola.empty:
+        return {"total": 0, "conteos": {"todos": 0, "retener": 0, "rechazar": 0}, "origenes": [], "tipos": [],
+                "casos": []}
+    # Los conteos de las tarjetas siguen todos los filtros salvo el de decisión (son ese filtro)
+    sin_decision = filtrar(cola, None, [OPERACIONES.get(t, t) for t in tipo], monto_min, texto, origen)
+    vista = filtrar(cola, [DECISIONES[d] for d in decision] or None, [OPERACIONES.get(t, t) for t in tipo],
+                    monto_min, texto, origen)
+    return {
+        "total": int(len(vista)),
+        "conteos": {"todos": int(len(sin_decision)),
+                    "retener": int((sin_decision["decision"] == "retener").sum()),
+                    "rechazar": int((sin_decision["decision"] == "rechazar").sum())},
+        "origenes": sorted(cola["origen"].unique().tolist()),
+        "tipos": sorted(cola["tipo_operacion"].unique().tolist()),
+        "casos": [_resumen_caso(r) for r in vista.iloc[desde:desde + limite].to_dict("records")],
+    }
+
+
+@router.get("/casos/{id_transaccion}")
+def caso(id_transaccion: str, bit: BitacoraDep):
+    d = bit.decision(id_transaccion.strip().upper())
+    if d is None:
+        raise HTTPException(404, f"{id_transaccion} no está en la bitácora")
+    precision = precision_reglas(config.MODELS_DIR)
+    variables, contrib = d["variables"], d["contribuciones"]
+    orden = sorted((k for k, v in contrib.items() if v), key=lambda k: -abs(contrib[k]))
+    return {
+        **{k: d[k] for k in ("id_transaccion", "fecha_hora", "id_cliente", "id_destino", "tipo_operacion",
+                             "decision", "nivel_modelo", "razones", "version_modelo", "version_reglas",
+                             "reglas_ok")},
+        "operacion": OPERACIONES.get(d["tipo_operacion"], d["tipo_operacion"]),
+        "monto_cop": int(d["monto_cop"]), "puntaje": round(float(d["puntaje"]), 4),
+        "latencia_ms": round(float(d["latencia_ms"]), 2),
+        "origen": origen_de(d["decision"], d["nivel_modelo"], d["reglas"]) if d["decision"] in ("retener", "rechazar")
+        else None,
+        "riesgo": round(riesgo(d["puntaje"], d["reglas"], precision), 4),
+        "reglas": [{"id": r, "texto": RULE_TEXT.get(r, r), "accion": RULE_ACCION.get(r),
+                    "precision_validacion": precision.get(r)} for r in d["reglas"]],
+        "contribuciones": [{"variable": k, "etiqueta": etiqueta(k, variables[k]) if k in variables else nombre(k),
+                            "contribucion": round(float(contrib[k]), 4)} for k in orden[:12]],
+        "variables": [{"variable": k, "nombre": nombre(k), "grupo": grupo(k), "valor": valor(k, v),
+                       "crudo": v, "contribucion": round(float(contrib.get(k, 0.0)), 4)}
+                      for k, v in variables.items()],
+        "revisiones": bit.etiquetas_de(d["id_transaccion"]),
+        "revisable": d["decision"] in ("retener", "rechazar"),
+    }
+
+
+class Revision(BaseModel):
+    etiqueta: Literal["legitima", "fraude_confirmado"]
+    bloquear_cuenta: bool = False
+    confirmacion: bool = Field(default=False, description="El analista contactó al cliente o tiene evidencia")
+    nota: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/casos/{id_transaccion}/revision")
+def revisar(id_transaccion: str, rev: Revision, request: Request, quien: AnalistaDep, bit: BitacoraDep):
+    if rev.bloquear_cuenta and not (rev.etiqueta == "fraude_confirmado" and rev.confirmacion):
+        raise HTTPException(422, "Bloquear la cuenta exige fraude confirmado y la confirmación del analista")
+    try:
+        caso_ = bit.etiquetar(id_transaccion.strip().upper(), rev.etiqueta, quien, rev.bloquear_cuenta, rev.nota)
+    except CasoNoEncontrado:
+        raise HTTPException(404, f"{id_transaccion} no está en la bitácora") from None
+    except CasoNoRevisable as e:
+        raise HTTPException(409, str(e)) from None
+    except CasoYaRevisado:
+        raise HTTPException(409, f"{id_transaccion} ya fue revisado") from None
+    # Solo las cuentas y los comercios entran a la lista restrictiva: nunca un cajero o un corresponsal
+    # (bloquearía los retiros de todos los clientes en ese punto).
+    destino = str(caso_["id_destino"])
+    a_lista = rev.etiqueta == "fraude_confirmado" and re.match(LISTABLE_RE, destino) is not None
+    if a_lista:
+        request.app.state.engine.lista(destino)
+    return {"id_transaccion": caso_["id_transaccion"], "etiqueta": rev.etiqueta, "analista": quien,
+            "bloqueo_cuenta": rev.bloquear_cuenta, "id_cliente": caso_["id_cliente"],
+            "destino_en_lista": destino if a_lista else None}
+
+
+@router.get("/revisados")
+def revisados(bit: BitacoraDep, incluir_pruebas: bool = False,
+              limite: Annotated[int, Query(ge=1, le=1000)] = 200):
+    filas = bit.revisados(incluir_pruebas, limite)
+    for f in filas:
+        f["operacion"] = OPERACIONES.get(f["tipo_operacion"], f["tipo_operacion"])
+    return {"total": len(filas), "revisados": filas}
+
+
+@router.get("/glosario")
+def glosario():
+    precision = precision_reglas(config.MODELS_DIR)
+    return {
+        "decisiones": [{"id": k, "nombre": v, "descripcion": DESCRIPCION_DECISION[k]} for k, v in DECISIONES.items()],
+        "origenes": [{"id": o, "descripcion": DESCRIPCION_ORIGEN[o]} for o in ORIGENES],
+        "reglas": [{"id": r, "texto": t, "accion": RULE_ACCION.get(r), "precision_validacion": precision.get(r)}
+                   for r, t in RULE_TEXT.items()],
+        "grupos": [{"grupo": g, "variables": [{"variable": v, "nombre": nombre(v)} for v in vs]}
+                   for g, vs in GRUPOS.items()],
+        "operaciones": [{"id": k, "nombre": v} for k, v in OPERACIONES.items()],
+    }
