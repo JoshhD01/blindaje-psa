@@ -11,7 +11,9 @@ Qué hace, en orden de tiempo:
 2. Desde --desde, por cada operación: envía a la API los eventos de sesión ocurridos hasta ese
    momento (simula el bus de eventos), activa la lista restrictiva según las confirmaciones de
    analistas, califica la operación y publica la decisión en el sandbox.
-3. Guarda /v1/metricas del sandbox en models/sandbox_metrics.json.
+3. Guarda /v1/metricas del sandbox en models/sandbox_metrics.json (evaluación completa). Una corrida
+   parcial (--limite) va a models/sandbox_metrics_demo.json para no pisar la evidencia oficial; --salida
+   elige otro archivo.
 
 Con --kafka los eventos de sesión se publican en Kafka (tópico session-events) en vez de ir por HTTP;
 el consumidor `python -m blindaje.stream` los aplica al estado en Valkey.
@@ -21,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from pathlib import Path
 
 import httpx
 import pandas as pd
@@ -29,6 +32,23 @@ from blindaje import config
 from blindaje.datos import epoch_of, load_all
 
 LOTE_DESCARTE = 500
+METRICAS_OFICIALES = "sandbox_metrics.json"
+METRICAS_DEMO = "sandbox_metrics_demo.json"
+
+
+def ruta_metricas(limite: int, salida: str | None = None, models_dir: Path | None = None) -> Path:
+    """Dónde guardar /v1/metricas. Solo una evaluación completa escribe el archivo oficial."""
+    if salida:
+        return Path(salida)
+    d = Path(models_dir or config.MODELS_DIR)
+    return d / (METRICAS_DEMO if limite else METRICAS_OFICIALES)
+
+
+def percentil(ordenados: list[float], q: float) -> float | None:
+    """Percentil por posición sobre una lista ya ordenada (None si está vacía)."""
+    if not ordenados:
+        return None
+    return ordenados[min(len(ordenados) - 1, int(q * len(ordenados)))]
 
 
 def main(argv=None):
@@ -41,6 +61,8 @@ def main(argv=None):
     ap.add_argument("--no-reiniciar", action="store_true", help="no reiniciar el cursor del sandbox")
     ap.add_argument("--mostrar", action="store_true", help="imprime cada operación retenida, rechazada o desafiada")
     ap.add_argument("--kafka", action="store_true", help="publica los eventos de sesión en Kafka")
+    ap.add_argument("--salida", default=None,
+                    help=f"archivo de métricas (por defecto models/{METRICAS_OFICIALES}, o {METRICAS_DEMO} con --limite)")
     args = ap.parse_args(argv)
 
     data = load_all()
@@ -130,14 +152,16 @@ def main(argv=None):
 
     met = sb.get("/v1/metricas").json()
     lat_api.sort()
-    met["latencia_api_ms_p50"] = lat_api[len(lat_api) // 2] if lat_api else None
-    met["latencia_api_ms_p99"] = lat_api[min(len(lat_api) - 1, int(0.99 * len(lat_api)))] if lat_api else None
+    met["latencia_api_ms_p50"] = percentil(lat_api, 0.5)
+    met["latencia_api_ms_p99"] = percentil(lat_api, 0.99)
     met["decisiones_blindaje"] = counts
     met["ventana"] = f"desde {args.desde}"
-    config.MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    (config.MODELS_DIR / "sandbox_metrics.json").write_text(json.dumps(met, indent=2, ensure_ascii=False),
-                                                            encoding="utf-8")
+    met["corrida"] = f"parcial ({args.limite} operaciones)" if args.limite else "completa"
+    destino = ruta_metricas(args.limite, args.salida)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_text(json.dumps(met, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(met, indent=2, ensure_ascii=False))
+    print(f"Métricas guardadas en {destino}")
 
 
 if __name__ == "__main__":

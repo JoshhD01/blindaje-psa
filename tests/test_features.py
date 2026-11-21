@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from conftest import models_ready
 
-from blindaje.datos import epoch_of, stream
+from blindaje.datos import NO_API, epoch_of, stream
 from blindaje.features import FEATURES
 from blindaje.replay import build_features
 
@@ -49,10 +49,9 @@ def test_paridad_entrenamiento_vs_linea(small):
     X, _, _ = build_features(small)
     cap = Capture()
     eng = BlindajeEngine(store=MemoryStore(small.apertura), audit=cap, snapshot=None)
-    cols = [c for c in small.tx.columns if c not in ("ts", "es_fraude", "modalidad_fraude")]
     for kind, rec in stream(small):
         if kind == "txn":
-            eng.score({k: rec[k] for k in cols})
+            eng.score({k: v for k, v in rec.items() if k not in NO_API})
         elif kind == "evento":
             eng.event(rec)
         else:

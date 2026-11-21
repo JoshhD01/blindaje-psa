@@ -4,6 +4,8 @@ import numpy as np
 import pytest
 from conftest import needs_model
 
+from blindaje.datos import operaciones_api
+
 pytestmark = needs_model
 
 
@@ -25,8 +27,7 @@ def client(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def txns(data):
-    cols = [c for c in data.tx.columns if c not in ("ts", "es_fraude", "modalidad_fraude")]
-    return data.tx[cols].iloc[90_000:91_200].to_dict("records")
+    return operaciones_api(data.tx.iloc[90_000:91_200])
 
 
 def test_contrato_de_salida(client, txns):

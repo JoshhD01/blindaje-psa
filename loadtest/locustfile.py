@@ -14,12 +14,11 @@ from pathlib import Path
 from locust import HttpUser, constant_throughput, task
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from blindaje.datos import load_transacciones  # noqa: E402
+from blindaje.datos import load_transacciones, operaciones_api  # noqa: E402
 
 _tx = load_transacciones()
 _tx = _tx[_tx["fecha_hora"] >= "2026-09-01"]
-COLS = [c for c in _tx.columns if c not in ("ts", "es_fraude", "modalidad_fraude")]
-POOL = _tx[COLS].sample(n=min(20_000, len(_tx)), random_state=7).to_dict("records")
+POOL = operaciones_api(_tx.sample(n=min(20_000, len(_tx)), random_state=7))
 _seq = itertools.count()
 
 

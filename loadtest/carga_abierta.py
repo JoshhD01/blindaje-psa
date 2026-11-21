@@ -16,14 +16,13 @@ import httpx
 import numpy as np
 
 from blindaje import config
-from blindaje.datos import load_transacciones
+from blindaje.datos import load_transacciones, operaciones_api
 
 
 def main(tps: int, segundos: int, url: str, hilos: int):
     tx = load_transacciones()
     tx = tx[tx["fecha_hora"] >= "2026-09-01"]
-    cols = [c for c in tx.columns if c not in ("ts", "es_fraude", "modalidad_fraude")]
-    pool = tx[cols].sample(n=20_000, random_state=7).to_dict("records")
+    pool = operaciones_api(tx.sample(n=20_000, random_state=7))
     lat: list[float] = []
     fallas = [0]
     atrasos = [0]

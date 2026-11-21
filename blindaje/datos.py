@@ -18,6 +18,13 @@ TXN_INT_COLS = ["monto_cop", "saldo_antes_cop", "destino_nuevo", "dispositivo_nu
 # Destinos que son cuentas o comercios (pueden recibir dinero robado). Cajeros, corresponsales,
 # servicios y operadores no son cuentas y no entran a la lista restrictiva.
 LISTABLE_RE = r"^(?:C\d|EXT|COM)"
+# Columnas del CSV que NO viajan en la operación: la etiqueta (solo se conoce después) y el tiempo derivado
+NO_API = ("ts", "es_fraude", "modalidad_fraude")
+
+
+def operaciones_api(tx: pd.DataFrame) -> list[dict]:
+    """Operaciones tal como llegan a /v1/score (esquema Transaccion del sandbox, sin la etiqueta)."""
+    return tx[[c for c in tx.columns if c not in NO_API]].to_dict("records")
 
 
 def to_epoch(s: pd.Series) -> pd.Series:
@@ -94,7 +101,6 @@ def stream(data: CaseData, hasta_ts: int | None = None):
     Con el mismo segundo: primero la lista, luego los eventos de sesión y al final la transacción
     (un evento con la misma hora ya ocurrió cuando se pide autorizar, igual que `hasta` en el sandbox).
     """
-    parts = []
     li = data.lista.assign(_k=0, _id=data.lista["destino"])
     ev = data.ev.assign(_k=1, _id=data.ev["id_evento"])
     tx = data.tx.assign(_k=2, _id=data.tx["id_transaccion"])
