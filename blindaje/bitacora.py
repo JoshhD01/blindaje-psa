@@ -1,4 +1,4 @@
-"""Consultas sobre la bitácora de decisiones para la interfaz de analistas (API y consola).
+"""Consultas sobre la bitácora de decisiones para la interfaz de analistas (blindaje/api_analistas.py).
 
 Funciona igual con SQLite y con PostgreSQL: las consultas usan '?' y se traducen al marcador del motor.
 Las operaciones de prueba (PRUEBA-*, DEMO-*) se excluyen salvo que se pidan.
@@ -124,35 +124,33 @@ class Bitacora:
 
     # ───────────── métricas del motor ─────────────
 
-    def por_dia(self, incluir_pruebas: bool = False) -> list[dict]:
-        """Decisiones y latencia p99 por día de operación (fecha de la transacción)."""
+    def motor(self, incluir_pruebas: bool = False) -> tuple[dict, list[dict]]:
+        """Totales del motor y su serie por día de operación, con una sola lectura de la bitácora."""
         filtro, params = filtro_sql_pruebas("id_transaccion", incluir_pruebas)
-        df = self._consulta("SELECT fecha_hora, decision, latencia_ms FROM decisiones WHERE 1=1" + filtro, params)
-        if df.empty:
-            return []
-        df["dia"] = df["fecha_hora"].str.slice(0, 10)
-        dias = []
-        for dia, g in df.groupby("dia", sort=True):
-            conteo = g["decision"].value_counts()
-            dias.append({"dia": dia, **{d: int(conteo.get(d, 0)) for d in ("aprobar", "desafiar", "retener", "rechazar")},
-                         "total": int(len(g)),
-                         "latencia_p99_ms": round(float(g["latencia_ms"].quantile(0.99)), 1)})
-        return dias
-
-    def totales(self, incluir_pruebas: bool = False) -> dict:
-        filtro, params = filtro_sql_pruebas("id_transaccion", incluir_pruebas)
-        df = self._consulta("SELECT decision, latencia_ms, reglas_ok, fecha_hora FROM decisiones WHERE 1=1" + filtro,
+        df = self._consulta("SELECT fecha_hora, decision, latencia_ms, reglas_ok FROM decisiones WHERE 1=1" + filtro,
                             params)
-        conteo = df["decision"].value_counts() if not df.empty else {}
-        return {
-            "decisiones": {d: int(conteo.get(d, 0)) for d in ("aprobar", "desafiar", "retener", "rechazar")},
+        tipos = ("aprobar", "desafiar", "retener", "rechazar")
+        if df.empty:
+            vacio = {"decisiones": dict.fromkeys(tipos, 0), "total": 0, "latencia_p50_ms": None,
+                     "latencia_p99_ms": None, "sin_motor_de_reglas": 0, "desde": None, "hasta": None}
+            return vacio, []
+        conteo = df["decision"].value_counts()
+        totales = {
+            "decisiones": {d: int(conteo.get(d, 0)) for d in tipos},
             "total": int(len(df)),
-            "latencia_p50_ms": round(float(df["latencia_ms"].quantile(0.5)), 1) if len(df) else None,
-            "latencia_p99_ms": round(float(df["latencia_ms"].quantile(0.99)), 1) if len(df) else None,
-            "sin_motor_de_reglas": int((df["reglas_ok"] == 0).sum()) if len(df) else 0,
-            "desde": df["fecha_hora"].min() if len(df) else None,
-            "hasta": df["fecha_hora"].max() if len(df) else None,
+            "latencia_p50_ms": round(float(df["latencia_ms"].quantile(0.5)), 1),
+            "latencia_p99_ms": round(float(df["latencia_ms"].quantile(0.99)), 1),
+            "sin_motor_de_reglas": int((df["reglas_ok"] == 0).sum()),
+            "desde": df["fecha_hora"].min(),
+            "hasta": df["fecha_hora"].max(),
         }
+        df["dia"] = df["fecha_hora"].str.slice(0, 10)
+        por_dec = df.pivot_table(index="dia", columns="decision", values="latencia_ms", aggfunc="size", fill_value=0)
+        p99 = df.groupby("dia")["latencia_ms"].quantile(0.99)
+        dias = [{"dia": dia, **{d: int(por_dec.at[dia, d]) if d in por_dec.columns else 0 for d in tipos},
+                 "total": int(por_dec.loc[dia].sum()), "latencia_p99_ms": round(float(p99[dia]), 1)}
+                for dia in sorted(por_dec.index)]
+        return totales, dias
 
 
 def razones_frecuentes(cola: pd.DataFrame, n: int = 6) -> list[dict]:

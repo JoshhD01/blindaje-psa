@@ -54,9 +54,9 @@ export function Casos() {
           <h1>Cola de revisión</h1>
           <p className="sub">
             Operaciones retenidas o rechazadas que esperan a un analista, de la más urgente a la menos urgente.{" "}
-            <Ayuda titulo="Cómo se ordena">
-              Por monto en riesgo: probabilidad de fraude × monto. Si una regla dura detuvo la operación, la probabilidad es al menos la precisión que esa
-              regla tuvo en validación.
+            <Ayuda titulo="Riesgo y orden de la cola">
+              El riesgo es la probabilidad de fraude del modelo o, si una regla dura detuvo la operación y su precisión en validación es mayor, esa precisión.
+              La cola se ordena por riesgo × monto: primero lo que más dinero puede costar.
             </Ayuda>
           </p>
         </div>
@@ -127,7 +127,7 @@ export function Casos() {
               <th>Cliente → destino</th>
               <th>Motivo principal</th>
               <th className="der">Monto</th>
-              <th className="der">Prob. de fraude</th>
+              <th className="der">Riesgo</th>
               <th>Modelo</th>
               <th className="der">Decisión</th>
             </tr>
@@ -164,7 +164,7 @@ export function Casos() {
                     <span className="linea2">{k.reglas.length ? `${k.reglas.length === 1 ? "1 regla" : `${k.reglas.length} reglas`} · ${k.origen}` : k.origen}</span>
                   </div>
                 </td>
-                <td className="der num">{pesos(k.monto_cop)}</td>
+                <td className="der num nowrap">{pesos(k.monto_cop)}</td>
                 <td className="der num">{probabilidad(k.riesgo)}</td>
                 <td className="muted">{nombreDecision(k.nivel_modelo)}</td>
                 <td className="der">

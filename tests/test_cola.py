@@ -1,4 +1,4 @@
-"""Lógica de la consola sin Streamlit: origen (D1-04), prioridad (D1-05), filtros y formatos."""
+"""Lógica de la cola de analistas: origen (D1-04), prioridad (D1-05), filtros y formatos."""
 import json
 
 import pandas as pd
@@ -37,7 +37,8 @@ def filas():
 @pytest.mark.parametrize("decision,nivel,reglas,esperado", [
     ("retener", "retener", [], "modelo"),
     ("retener", "desafiar", ["SIM_RECIENTE"], "reglas"),          # la regla subió la decisión
-    ("rechazar", "retener", ["LISTA_RESTRICTIVA"], "reglas"),
+    ("rechazar", "aprobar", ["LISTA_RESTRICTIVA"], "reglas"),
+    ("rechazar", "retener", ["LISTA_RESTRICTIVA"], "modelo y reglas"),  # el modelo ya la detenía; la regla solo la sube
     ("retener", "retener", ["DISPOSITIVO_Y_DESTINO_NUEVOS"], "modelo y reglas"),
     ("retener", None, [], "modelo"),                               # bitácora anterior a D1-04
     ("retener", float("nan"), ["SIM_RECIENTE"], "reglas (registro sin nivel)"),

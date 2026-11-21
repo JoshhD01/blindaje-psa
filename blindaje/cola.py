@@ -1,5 +1,5 @@
-"""Lógica de la consola de analistas, sin Streamlit: origen de cada decisión, prioridad de la cola,
-filtros y formatos en es-CO. La interfaz está en console/app.py; las pruebas en tests/test_cola.py.
+"""Lógica de la cola de analistas: origen de cada decisión, prioridad, filtros y formatos en es-CO.
+La usan los endpoints de blindaje/api_analistas.py (la web está en web/); las pruebas en tests/test_cola.py.
 
 Prioridad (D1-05): monto en riesgo = probabilidad × monto. La probabilidad es la del modelo (calibrada),
 pero si una regla dura detuvo la operación se usa al menos la precisión que esa regla tuvo en validación
@@ -56,12 +56,14 @@ def origen(decision: str, nivel_modelo: str | None, reglas: list[str]) -> str:
 
     - "modelo": el modelo solo ya la detenía y no se activó ninguna regla.
     - "reglas": el modelo la habría dejado pasar (o solo desafiar); una regla subió la decisión.
-    - "modelo y reglas": el modelo ya la detenía y además se activaron reglas.
+    - "modelo y reglas": el modelo ya la detenía y además se activaron reglas (aunque una regla la haya subido
+      de retener a rechazar: detenerla no dependió de la regla).
     """
     if _sin_dato(nivel_modelo):
         # Bitácoras anteriores a D1-04: sin reglas la decisión es del modelo; con reglas no se puede saber.
         return "reglas (registro sin nivel)" if reglas else "modelo"
-    if ORDEN[decision] > ORDEN[nivel_modelo]:
+    modelo_detenia = ORDEN[nivel_modelo] >= ORDEN["retener"]
+    if not modelo_detenia and ORDEN[decision] >= ORDEN["retener"]:
         return "reglas"
     return "modelo y reglas" if reglas else "modelo"
 
@@ -81,7 +83,7 @@ def precision_reglas(models_dir: Path) -> dict[str, float]:
 
 
 def preparar(cola: pd.DataFrame, precision: dict[str, float]) -> pd.DataFrame:
-    """Agrega a las filas de la bitácora lo que muestra la consola y las ordena por monto en riesgo."""
+    """Agrega a las filas de la bitácora lo que muestra la interfaz y las ordena por monto en riesgo."""
     df = cola.copy()
     if "nivel_modelo" not in df:
         df["nivel_modelo"] = None

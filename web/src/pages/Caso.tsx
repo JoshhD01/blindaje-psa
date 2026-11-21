@@ -5,11 +5,9 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Ayuda, ErrorBloque, Esqueleto, Panel, PillDecision, PillEtiqueta, nombreDecision } from "../components/Comunes";
 import { Contribuciones } from "../components/Contribuciones";
 import { api, ErrorApi, type CasoDetalle, type Etiqueta } from "../lib/api";
+import { entraALista, estadoDecision } from "../lib/decision";
 import { conSigno, contar, decimal, fechaHora, marcaDeTiempo, miles, pesos, porcentaje, probabilidad } from "../lib/formato";
 import { usePreferencias } from "../lib/preferencias";
-
-// Mismo criterio que blindaje/datos.py (LISTABLE_RE): solo cuentas y comercios entran a la lista restrictiva.
-const LISTABLE = /^(C\d|EXT|COM)/;
 
 const AYUDA_ORIGEN: Record<string, string> = {
   modelo: "El modelo por sí solo detenía la operación y no se activó ninguna regla.",
@@ -25,7 +23,7 @@ function Resumen({ c }: { c: CasoDetalle }) {
     { nombre: "Quién la detuvo", valor: <span className="cifra" style={{ fontSize: 20 }}>{c.origen ?? "—"}</span>, ayuda: c.origen ? AYUDA_ORIGEN[c.origen] ?? "" : "Solo aplica a operaciones retenidas o rechazadas." },
   ];
   return (
-    <div className="franja" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
+    <div className="franja cuatro">
       {celdas.map((x) => (
         <div key={x.nombre}>
           <div className="etiqueta flex items-center gap-1.5">
@@ -49,7 +47,7 @@ function PorQue({ c }: { c: CasoDetalle }) {
         <h2 className="mb-3 font-semibold" style={{ fontSize: 16 }}>
           Razones que se le muestran al equipo
         </h2>
-        <ul className="grid gap-2" style={{ margin: 0, paddingLeft: 20 }}>
+        <ul className="lista grid gap-2">
           {c.razones.map((r) => (
             <li key={r}>{r}</li>
           ))}
@@ -61,12 +59,13 @@ function PorQue({ c }: { c: CasoDetalle }) {
           <Ayuda titulo="Reglas duras">Controles fijos que aplican siempre, aunque el modelo diga otra cosa. La precisión es la proporción de fraude real entre las operaciones que la regla detuvo en agosto.</Ayuda>
         </h2>
         {c.reglas.length ? (
+          <div className="desliza">
           <table className="tabla">
             <thead>
               <tr>
                 <th>Regla</th>
                 <th>Qué decide</th>
-                <th className="der">Precisión en validación</th>
+                <th className="der">Precisión</th>
               </tr>
             </thead>
             <tbody>
@@ -86,6 +85,7 @@ function PorQue({ c }: { c: CasoDetalle }) {
               ))}
             </tbody>
           </table>
+          </div>
         ) : (
           <p className="vacio">Ninguna: la decisión es solo del modelo.</p>
         )}
@@ -229,10 +229,8 @@ function Decidir({ c }: { c: CasoDetalle }) {
     );
   }
 
-  const listable = LISTABLE.test(c.id_destino);
-  const puede = Boolean(analista && etiqueta && (!bloquear || confirmo));
-  const motivo = !analista ? "Escribe tu usuario de analista en la barra lateral." : !etiqueta ? "Elige si la operación es legítima o fraude." : bloquear && !confirmo ? "Confirma que tienes evidencia para bloquear la cuenta." : null;
-  const texto = etiqueta === "legitima" ? "Liberar la operación" : bloquear ? "Confirmar fraude y bloquear cuenta" : "Confirmar fraude";
+  const listable = entraALista(c.id_destino);
+  const { puede, motivo, boton: texto } = estadoDecision({ analista, etiqueta, bloquear, confirmo });
   const error = m.error instanceof ErrorApi ? m.error.message : m.error ? String(m.error) : null;
 
   return (
@@ -286,7 +284,7 @@ function Decidir({ c }: { c: CasoDetalle }) {
             {error}
           </p>
         )}
-        <button className={`btn primario ${bloquear ? "" : ""}`} disabled={!puede || m.isPending} onClick={() => m.mutate()} aria-describedby={motivo ? "motivo" : undefined}>
+        <button className="btn primario" disabled={!puede || m.isPending} onClick={() => m.mutate()} aria-describedby={motivo ? "motivo" : undefined}>
           {m.isPending ? "Guardando…" : texto}
         </button>
         {motivo && (
@@ -339,7 +337,7 @@ export function Caso() {
 
       {q.isError && <ErrorBloque error={q.error} reintentar={() => q.refetch()} />}
       {c && (
-        <div className="rejilla caso-fila" style={{ gridTemplateColumns: "minmax(0, 1fr) 340px", alignItems: "start" }}>
+        <div className="fila-caso">
           <div className="min-w-0">
             <div className="pestanas" role="tablist" aria-label="Detalle del caso">
               {([

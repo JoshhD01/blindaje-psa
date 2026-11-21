@@ -25,7 +25,7 @@ export function Contribuciones({ filas }: { filas: Fila[] }) {
           const sube = f.contribucion > 0;
           const ancho = `${(50 * Math.abs(f.contribucion)) / max}%`;
           return (
-            <li key={f.etiqueta} className="grid items-center gap-3" style={{ gridTemplateColumns: "minmax(0, 300px) minmax(0, 1fr) 56px", minHeight: 28 }}>
+            <li key={f.etiqueta} className="shap-fila">
               <span className="recorta" title={f.etiqueta}>
                 {f.etiqueta}
               </span>

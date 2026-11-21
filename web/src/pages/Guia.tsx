@@ -23,9 +23,9 @@ export function Guia() {
         </div>
       </div>
       {q.isError && <ErrorBloque error={q.error} reintentar={() => q.refetch()} />}
-      <div className="rejilla" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", alignItems: "start" }}>
+      <div className="fila-mitades">
         <Panel titulo="Cómo revisar un caso">
-          <ol className="grid gap-2" style={{ margin: 0, paddingLeft: 20 }}>
+          <ol className="lista grid gap-2">
             {PASOS.map((p) => (
               <li key={p}>{p}</li>
             ))}

@@ -187,4 +187,5 @@ def test_razones_frecuentes():
 
 def test_bitacora_vacia(tmp_path):
     bit = Bitacora(SqliteSink(tmp_path / "vacia.db"))
-    assert bit.por_dia() == [] and bit.totales()["total"] == 0 and bit.revisados() == []
+    totales, dias = bit.motor()
+    assert dias == [] and totales["total"] == 0 and bit.revisados() == []

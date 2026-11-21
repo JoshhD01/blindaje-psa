@@ -89,7 +89,7 @@ export function Marco({ children }: { children: ReactNode }) {
             <Escudo />
             <div>
               BLINDAJE PSA
-              <small>Prevención de fraude · Yuma Pay</small>
+              <small>Yuma Pay · fraude</small>
             </div>
           </div>
           <button className="btn icono texto solo-movil ml-auto" aria-label="Cerrar menú" onClick={() => setMenu(false)}>

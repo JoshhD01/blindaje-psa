@@ -111,7 +111,7 @@ def _resumen_caso(r: dict) -> dict:
 @router.get("/resumen")
 def resumen(bit: BitacoraDep, incluir_pruebas: bool = False):
     cola = _cola(bit, incluir_pruebas)
-    totales = bit.totales(incluir_pruebas)
+    totales, dias = bit.motor(incluir_pruebas)
     return {
         "cola": {"pendientes": int(len(cola)),
                  "retener": int((cola["decision"] == "retener").sum()) if len(cola) else 0,
@@ -124,7 +124,7 @@ def resumen(bit: BitacoraDep, incluir_pruebas: bool = False):
                  "primeros": [_resumen_caso(r) for r in cola.head(5).to_dict("records")]},
         "revisiones": bit.conteo_etiquetas(incluir_pruebas),
         "motor": totales,
-        "por_dia": bit.por_dia(incluir_pruebas),
+        "por_dia": dias,
         "evaluacion": _evaluacion(),
     }
 

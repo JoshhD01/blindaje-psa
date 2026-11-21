@@ -38,6 +38,7 @@ function Embudo({ r }: { r: Resumen }) {
   const veces = ev && detenidas ? ev.motor_actual.alertas / detenidas : null;
   return (
     <Panel
+      className="estirar"
       titulo={
         <span className="flex items-center gap-2">
           Embudo de decisiones
@@ -45,7 +46,7 @@ function Embudo({ r }: { r: Resumen }) {
         </span>
       }
     >
-      <ol className="grid gap-4" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+      <ol className="grid gap-4" style={{ listStyle: "none", padding: 0, margin: "0 0 20px" }}>
         {pasos.map((p) => (
           <li key={p.nombre} className="grid gap-1.5">
             <div className="flex items-baseline gap-2">
@@ -62,7 +63,7 @@ function Embudo({ r }: { r: Resumen }) {
         ))}
       </ol>
       {ev && veces && (
-        <p className="mt-5" style={{ paddingTop: 16, borderTop: "1px solid var(--rule)" }}>
+        <p className="al-pie" style={{ paddingTop: 16, marginTop: "auto", borderTop: "1px solid var(--rule)" }}>
           En la misma ventana el motor actual habría generado <span className="num font-medium">{miles(ev.motor_actual.alertas)}</span> alertas:{" "}
           <span className="num">{decimal(veces, 1)}</span> veces más trabajo para el equipo.
         </p>
@@ -84,13 +85,13 @@ function Cola({ r }: { r: Resumen }) {
       }
       cuerpo={false}
     >
-      <div className="grid gap-6 px-5 pt-4 pb-2" style={{ gridTemplateColumns: "auto auto 1fr" }}>
+      <div className="cola-cifras px-5 pt-4 pb-2">
         <div>
           <div className="cifra-lider num">{miles(c.pendientes)}</div>
           <div className="etiqueta">casos pendientes</div>
         </div>
         <div>
-          <div className="cifra num">{pesosCortos(c.monto_en_riesgo_cop)}</div>
+          <div className="cifra num nowrap">{pesosCortos(c.monto_en_riesgo_cop)}</div>
           <div className="etiqueta flex items-center gap-1.5">
             monto en riesgo
             <Ayuda titulo="Monto en riesgo">
@@ -98,19 +99,27 @@ function Cola({ r }: { r: Resumen }) {
             </Ayuda>
           </div>
         </div>
-        <div className="self-end text-right etiqueta">
+        <div className="resto etiqueta">
           {miles(c.retener)} retenidas · {miles(c.rechazar)} rechazadas
           <br />
           Revisados: {miles(r.revisiones.fraude_confirmado)} fraudes · {miles(r.revisiones.legitima)} legítimas · {miles(r.revisiones.bloqueos)} cuentas bloqueadas
         </div>
       </div>
-      <table className="tabla" style={{ margin: "8px 20px 12px", width: "calc(100% - 40px)" }}>
+      <div style={{ overflowX: "auto", padding: "8px 20px 12px" }}>
+      <table className="tabla fija" style={{ minWidth: 480 }}>
+        <colgroup>
+          <col style={{ width: 190 }} />
+          <col className="ocultar-movil" />
+          <col style={{ width: 112 }} />
+          <col style={{ width: 96 }} />
+          <col style={{ width: 96 }} />
+        </colgroup>
         <thead>
           <tr>
             <th>Lo más urgente</th>
-            <th>Motivo principal</th>
+            <th className="ocultar-movil">Motivo principal</th>
             <th className="der">Monto</th>
-            <th className="der">Prob. de fraude</th>
+            <th className="der">Riesgo</th>
             <th className="der">Decisión</th>
           </tr>
         </thead>
@@ -122,16 +131,16 @@ function Cola({ r }: { r: Resumen }) {
                   <Link to={`/casos/${k.id_transaccion}`} className="id" onClick={(e) => e.stopPropagation()}>
                     {k.id_transaccion}
                   </Link>
-                  <span className="linea2">
-                    {k.operacion} · {fechaHora(k.fecha_hora)}
+                  <span className="linea2 nowrap">
+                    {k.operacion} · {diaCorto(k.fecha_hora)}
                   </span>
                 </div>
               </td>
-              <td className="recorta" style={{ maxWidth: 300 }}>
+              <td className="ocultar-movil" title={k.razones[0]}>
                 {k.razones[0] ?? "—"}
               </td>
-              <td className="der num">{pesos(k.monto_cop)}</td>
-              <td className="der num">{probabilidad(k.riesgo)}</td>
+              <td className="der num nowrap">{pesos(k.monto_cop)}</td>
+              <td className="der num nowrap">{probabilidad(k.riesgo)}</td>
               <td className="der">
                 <PillDecision d={k.decision} />
               </td>
@@ -146,6 +155,7 @@ function Cola({ r }: { r: Resumen }) {
           )}
         </tbody>
       </table>
+      </div>
     </Panel>
   );
 }
@@ -161,7 +171,7 @@ function Desempeno({ r }: { r: Resumen }) {
   ];
   return (
     <Panel titulo="Desempeño frente al motor actual" der={<span>{ev.ventana} · {ev.medido_por}</span>}>
-      <div className="franja" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
+      <div className="franja dos">
         {celdas.map((c) => (
           <div key={c.nombre}>
             <div className="etiqueta flex items-center gap-1.5">
@@ -176,7 +186,7 @@ function Desempeno({ r }: { r: Resumen }) {
       <table className="tabla mt-4">
         <thead>
           <tr>
-            <th>Fraude detectado por modalidad</th>
+            <th>Detección por modalidad</th>
             <th className="der">Motor actual</th>
             <th className="der">BLINDAJE PSA</th>
           </tr>
@@ -234,7 +244,7 @@ function PorQue({ r }: { r: Resumen }) {
 
 function Carga() {
   return (
-    <div className="rejilla" style={{ gridTemplateColumns: "2fr 1fr" }} aria-busy="true">
+    <div className="fila-principal" aria-busy="true">
       {[0, 1, 2, 3].map((i) => (
         <section key={i} className="panel" style={{ padding: 20 }}>
           <Esqueleto ancho={160} alto={18} />
@@ -280,11 +290,11 @@ export function Inicio() {
       {q.isPending && <Carga />}
       {r && (
         <div className="rejilla">
-          <div className="rejilla inicio-fila" style={{ gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)", alignItems: "start" }}>
+          <div className="fila-principal igualar">
             <Cola r={r} />
             <Embudo r={r} />
           </div>
-          <div className="rejilla inicio-fila" style={{ gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)", alignItems: "start" }}>
+          <div className="fila-principal">
             <Panel titulo="Operaciones detenidas por día" der={<span>retenidas y rechazadas · {dias.length ? `${diaCorto(dias[0].dia)} a ${diaCorto(dias[dias.length - 1].dia)}` : "—"}</span>}>
               {dias.length ? (
                 <Grafica
@@ -317,6 +327,7 @@ export function Inicio() {
                     format: fmtMs,
                     height: 210,
                     reference: { value: 300, label: "meta 300 ms" },
+                    endLabel: true,
                   }}
                 />
               ) : (
@@ -324,7 +335,7 @@ export function Inicio() {
               )}
             </Panel>
           </div>
-          <div className="rejilla inicio-fila" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", alignItems: "start" }}>
+          <div className="fila-mitades">
             <Desempeno r={r} />
             <PorQue r={r} />
           </div>
