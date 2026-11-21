@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 BLINDAJE PSA: motor antifraude en tiempo real para Yuma Pay (organización ficticia de una hackatón). Califica cada
 operación **antes de autorizarla** y responde `aprobar` / `desafiar` / `retener` / `rechazar` con puntaje, razones en
-español y mensaje al cliente. **Nunca bloquea cuentas**: eso lo decide un analista en la consola. Código, nombres,
+español y mensaje al cliente. **Nunca bloquea cuentas**: eso lo decide un analista en la interfaz web (`web/`). Código, nombres,
 mensajes y documentación en español; la marca propia es "BLINDAJE PSA" (paquete `blindaje`, variables `BLINDAJE_*`).
 
 Documentos de referencia: `PLAN.md` (plan, comandos, resultados, guion de demo), `deudas.md` (backlog por fase),
@@ -37,12 +37,13 @@ python -m blindaje.warm_state                  # estado hasta 2026-09-01 → dat
 $env:BLINDAJE_MODO_PRUEBAS="1"; uvicorn blindaje.api:app --host 127.0.0.1 --port 8000
 python Caso_de_estudio_Yuma_Pay\04_Sandbox_API\mock_api.py   # sandbox :8080
 python -m blindaje.bridge --mostrar [--limite 500]           # evaluación oficial sep–oct (~20 min)
-streamlit run console\app.py                   # consola :8501 (correr desde la raíz: lee .streamlit/config.toml)
+cd web; npm ci; npm run build                  # web de analistas → http://127.0.0.1:8000/app (npm run dev: :5173 con proxy a /v1)
+npm test                                       # (en web/) pruebas de la web con vitest
 python probar_casos.py [--api URL] [--infra]   # 16 casos de punta a punta + contrato HTTP + servicios Docker
 python -m loadtest.carga_abierta --tps 150 --segundos 60     # evidencia de carga (Locust mide su propia cola)
 
 docker compose up -d                           # infraestructura opcional
-docker compose --profile app up -d --build     # API + consola en contenedores (perfiles: app, evaluacion, carga)
+docker compose --profile app up -d --build     # API con la web en contenedores (perfiles: app, evaluacion, carga)
 MSYS_NO_PATHCONV=1 docker compose run --rm opa test /policies -v   # reglas Rego (Git Bash)
 sh supabase/pruebas/correr.sh                  # migración de Supabase + 9 pruebas en un Postgres desechable
 ```
@@ -75,7 +76,7 @@ Invariantes que cruzan archivos:
   `policies/blindaje_test.rego`. La prueba de integración `test_python_y_opa_deciden_igual` compara ambas. Con
   `BLINDAJE_RULES=opa`, si OPA no responde en 50 ms decide el modelo y la respuesta lleva `reglas_ok=false`.
 - **Dos escalas de puntaje:** los umbrales (`models/thresholds.json`) se aplican a la probabilidad **cruda**; el
-  `puntaje` que se muestra es **calibrado** (isotónica). Una retenida puede mostrar 3 %. La consola ordena por
+  `puntaje` que se muestra es **calibrado** (isotónica). Una retenida puede mostrar 3 %. La cola de analistas ordena por
   `max(puntaje, precisión de las reglas activadas) × monto` (`blindaje/cola.py`; precisiones en
   `report.json["precision_reglas_validacion"]`).
 - **Estado vivo:** `MemoryStore` (por defecto, snapshot pickle) o `ValkeyStore` (`BLINDAJE_STATE=valkey`, escrituras
@@ -84,9 +85,16 @@ Invariantes que cruzan archivos:
 - **Bitácora:** `AuditLog` encola y escribe en lotes en un hilo (SQLite por defecto, Postgres con
   `BLINDAJE_AUDIT=postgres`); las contribuciones SHAP de las aprobadas se calculan ahí en lote. Columnas nuevas van en
   `audit.COLUMNS`, `SQLITE_SCHEMA`, `infra/postgres/init.sql` y `MIGRACIONES` (migración idempotente al arrancar).
-- **Consola** (`console/app.py`, Streamlit): la lógica pura (origen, prioridad, filtros, formatos es-CO) vive en
-  `blindaje/cola.py`; nombres y valores legibles de variables en `blindaje/variables.py`. Se prueba con
-  `streamlit.testing.v1.AppTest` (`tests/test_console.py`) parcheando `config.SQLITE_PATH` / `MODELS_DIR` / `API_URL`.
+- **Interfaz de analistas**: `web/` (React + Vite + Tailwind, estilo *framed-sheet*; `npm run build` deja `web/dist`, que
+  FastAPI sirve en `/app` con fallback a `index.html`). Sus datos salen de `/v1/analista/*` (`blindaje/api_analistas.py`):
+  consultas en `blindaje/bitacora.py`, lógica de la cola (origen, prioridad, filtros) en `blindaje/cola.py`, nombres y valores
+  legibles de variables en `blindaje/variables.py`. La identidad viaja en la cabecera `X-Analista` hasta cerrar D2-01.
+  Pruebas: `tests/test_api_analistas.py` (bitácora sintética) y `web/src/**/*.test.ts` (vitest). Las gráficas usan
+  `web/src/lib/charts.js` (de tasteskill) a través de `components/Grafica.tsx`; la SHAP es propia (`Contribuciones.tsx`).
+- **Origen de una detención** (`cola.origen`): «reglas» solo si el modelo la dejaba pasar (aprobar/desafiar); si el modelo
+  ya la retenía y una regla la subió a rechazar, es «modelo y reglas».
+- **Lista restrictiva desde la interfaz:** solo entran destinos que cumplen `datos.LISTABLE_RE` (cuentas y comercios);
+  un cajero o corresponsal bloquearía a todos los clientes de ese punto.
 - **Configuración:** todo por variables de entorno en `blindaje/config.py` (carga `.env` sin pisar lo ya definido).
   `POST /v1/estado/recargar` solo existe con `BLINDAJE_MODO_PRUEBAS=1`; el puente lo necesita para no contaminar las
   métricas.
@@ -95,7 +103,7 @@ Invariantes que cruzan archivos:
 - **Supabase** (`supabase/`): ingreso sin contraseña con código por correo y roles `usuario` / `analista` /
   `administrador`. Los permisos se comprueban contra la tabla `roles_usuario` (`public.tiene_rol`, `public.mi_rol`), no
   contra el JWT; el JWT lleva `user_role` solo para elegir interfaz. Una sesión abierta con contraseña (claim `amr`) no
-  recibe permisos. Aún no está conectado a la consola ni a la API.
+  recibe permisos. Aún no está conectado a la web ni a la API (deuda crítica D2-01 en `deudas.md`).
 
 ## Git
 

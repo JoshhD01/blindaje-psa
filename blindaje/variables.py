@@ -1,4 +1,4 @@
-"""Nombre y valor legibles de cada variable del modelo, para auditorías y para la consola de analistas.
+"""Nombre y valor legibles de cada variable del modelo, para auditorías y para la interfaz de analistas.
 
 Una contribución SHAP se lee junto con el VALOR de la variable: "destino nuevo para el cliente = no" con
 contribución negativa significa que el destino ya era conocido y eso baja el riesgo (D1-03).

@@ -20,7 +20,7 @@ python -m blindaje.warm_state                  # estado hasta el 1 de septiembre
 $env:BLINDAJE_MODO_PRUEBAS="1"; uvicorn blindaje.api:app --host 127.0.0.1 --port 8000
 python Caso_de_estudio_Yuma_Pay\04_Sandbox_API\mock_api.py
 python -m blindaje.bridge --mostrar            # evaluación oficial en el sandbox
-streamlit run console\app.py                   # consola de analistas
+cd web; npm ci; npm run build; cd ..           # interfaz de analistas → http://127.0.0.1:8000/app
 ```
 
 Datos 100 % sintéticos del paquete del reto. `data/`, `models/` y `policies/data.json` no se suben a Git.

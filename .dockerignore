@@ -13,5 +13,7 @@ models
 policies/data.json
 .env
 tests
+web/node_modules
+web/dist
 *.md
 *.drawio

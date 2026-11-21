@@ -13,7 +13,7 @@ Las pruebas modifican el estado vivo (eventos, lista restrictiva, ráfagas). Con
 script llama a /v1/estado/recargar antes y después. Con Valkey, repetir después:
     $env:BLINDAJE_STATE="valkey"; python -m blindaje.warm_state
 
-Las decisiones quedan en la bitácora con id PRUEBA-*. Para no llenar la cola de la consola, levantar la
+Las decisiones quedan en la bitácora con id PRUEBA-*. Para no llenar la cola de analistas, levantar la
 API con BLINDAJE_SQLITE=data/pruebas.db.
 """
 from __future__ import annotations

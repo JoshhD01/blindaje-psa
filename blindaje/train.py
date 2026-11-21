@@ -63,7 +63,7 @@ def pick_thresholds(raw: np.ndarray, y: np.ndarray, target_precision: float, bud
 def precision_reglas(acciones_por_op: list[list[dict]], y: np.ndarray, mask: np.ndarray) -> dict:
     """Precisión de cada regla dura en `mask` (validación), suavizada: (fraudes + 1) / (disparos + 2).
 
-    La consola la usa como probabilidad mínima para ordenar los casos que detuvo una regla aunque el modelo
+    La interfaz de analistas la usa como probabilidad mínima para ordenar los casos que detuvo una regla aunque el modelo
     diera poca probabilidad (D1-05). El suavizado evita 0 % o 100 % con pocos disparos: una regla que no
     disparó en validación queda en 50 % (sin evidencia).
     """

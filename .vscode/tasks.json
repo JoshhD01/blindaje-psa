@@ -37,6 +37,34 @@
       "type": "shell",
       "command": "${workspaceFolder}/.venv/Scripts/locust.exe -f loadtest/locustfile.py --host http://127.0.0.1:8000 --headless -u 150 -r 50 -t 60s",
       "problemMatcher": []
+    },
+    {
+      "label": "Web: instalar",
+      "type": "shell",
+      "command": "npm ci",
+      "options": {
+        "cwd": "${workspaceFolder}/web"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Web: compilar (FastAPI la sirve en /app)",
+      "type": "shell",
+      "command": "npm run build",
+      "options": {
+        "cwd": "${workspaceFolder}/web"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Web: pruebas",
+      "type": "shell",
+      "command": "npm test",
+      "options": {
+        "cwd": "${workspaceFolder}/web"
+      },
+      "group": "test",
+      "problemMatcher": []
     }
   ]
 }

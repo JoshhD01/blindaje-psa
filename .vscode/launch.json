@@ -81,22 +81,11 @@
       ]
     },
     {
-      "name": "6. Consola de analistas (Streamlit)",
-      "type": "debugpy",
+      "name": "6. Web de analistas (Vite :5173)",
+      "type": "node-terminal",
       "request": "launch",
-      "module": "streamlit",
-      "cwd": "${workspaceFolder}",
-      "env": {
-        "PYTHONIOENCODING": "utf-8"
-      },
-      "justMyCode": true,
-      "console": "integratedTerminal",
-      "args": [
-        "run",
-        "console/app.py",
-        "--server.port",
-        "8501"
-      ]
+      "command": "npm run dev",
+      "cwd": "${workspaceFolder}/web"
     },
     {
       "name": "7. Consumidor de Kafka",
@@ -133,7 +122,7 @@
       "configurations": [
         "0. Sandbox Yuma Pay (:8080)",
         "4. API de decisión (FastAPI)",
-        "6. Consola de analistas (Streamlit)"
+        "6. Web de analistas (Vite :5173)"
       ],
       "stopAll": true
     }

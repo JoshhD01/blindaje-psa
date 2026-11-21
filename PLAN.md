@@ -15,7 +15,7 @@ El repositorio está construido sobre el paquete del reto (`Caso_de_estudio_Yuma
 | 3. Calificar el riesgo | Modelo + reglas duras | `blindaje/model.py`, `blindaje/train.py`, `blindaje/rules.py`, `policies/blindaje.rego` | XGBoost + Isolation Forest; reglas en Python → OPA |
 | 4. Explicar la decisión | Razones en español, mensaje al cliente y bitácora | `blindaje/reasons.py`, `blindaje/audit.py` | SHAP nativo de XGBoost; SQLite → PostgreSQL |
 | 5. Decidir con fricción justa | `aprobar` / `desafiar` / `retener` / `rechazar` | `blindaje/decision.py`, `blindaje/engine.py` | FastAPI |
-| 6. Revisar casos priorizados | Cola por riesgo × monto; bloqueo solo por analista | `console/app.py` | Streamlit |
+| 6. Revisar casos priorizados | Cola por riesgo × monto; bloqueo solo por analista | `web/`, `blindaje/api_analistas.py` | React + FastAPI |
 | 7. Aprender | Etiquetas del analista para reentrenar | tabla `etiquetas` (Fase 2: Airflow + MLflow) | SQLite / PostgreSQL |
 | 8. Vigilar | Latencia, TPS, decisiones y fallas de reglas | `/metrics`, `infra/prometheus.yml`, `infra/grafana/` | Prometheus + Grafana |
 | 9. Proteger y cumplir | No discriminación, confidencialidad | `blindaje/fairness.py`, `.gitignore` | Auditoría propia (Fase 2: Fairlearn) |
@@ -25,7 +25,7 @@ El repositorio está construido sobre el paquete del reto (`Caso_de_estudio_Yuma
 YUMA/
 ├── Caso_de_estudio_Yuma_Pay/   # paquete del reto (no se modifica)
 ├── blindaje/                   # paquete Python: datos, variables, modelo, reglas, API, puente, Kafka
-├── console/                    # consola de analistas (Streamlit)
+├── web/                        # interfaz de analistas (React + Vite), servida en /app
 ├── policies/                   # reglas en Rego + pruebas (data.json local, confidencial)
 ├── config/                     # umbrales y reglas de EJEMPLO (ficticios)
 ├── loadtest/                   # Locust
@@ -133,11 +133,17 @@ python -m blindaje.bridge --mostrar                             # sep–oct, ~30
 ```
 El puente reinicia el sandbox y recarga el estado de la API. Descarta sin decidir lo anterior al 1 de septiembre, envía los eventos de sesión y la lista restrictiva en orden de tiempo, califica cada operación y publica la decisión. El resultado queda en `models/sandbox_metrics.json`. Para una demo corta: `--limite 500`, que escribe en `models/sandbox_metrics_demo.json` y no pisa la evaluación oficial (`--salida` elige otro archivo). La API debe estar en modo pruebas; si no, el puente se detiene con un aviso.
 
-### Paso G — Consola de analistas (Producto/UX)
+### Paso G — Interfaz de analistas (Producto/UX)
 ```powershell
-streamlit run console\app.py     # http://127.0.0.1:8501 (correr desde la raíz: lee .streamlit/config.toml)
+cd web; npm ci; npm run build     # una vez; FastAPI la sirve en http://127.0.0.1:8000/app
+npm run dev                       # desarrollo con recarga: http://127.0.0.1:5173/app (las llamadas /v1 van a la API)
 ```
-Cola de retenidas y rechazadas ordenada por monto en riesgo (probabilidad × monto; si una regla detuvo la operación cuenta al menos la precisión de esa regla en validación), con la columna **Nivel del modelo**, filtros por decisión, tipo, monto, origen (modelo / reglas / modelo y reglas) y búsqueda por id, cliente o destino. La lógica vive en `blindaje/cola.py` y se prueba sin Streamlit. Se revisa un caso marcando la casilla de su fila; **¿Por qué?** muestra la auditoría completa. **Legítima: liberar** / **Fraude confirmado** guardan la etiqueta y, si es fraude, agregan el destino a la lista restrictiva. Para **bloquear la cuenta** se marca la casilla y la confirmación del analista; queda en la misma etiqueta de fraude. Las operaciones `PRUEBA-*` y `DEMO-*` se ocultan salvo que se active **Incluir operaciones de prueba**. Pestañas de indicadores (motor actual frente a BLINDAJE PSA y medición del sandbox) y de auditoría de una decisión (contribuciones SHAP con cada variable y su valor, p. ej. «destino nuevo para el cliente = no»). `.streamlit/config.toml` oculta el botón Deploy y apaga el envío de estadísticas de uso.
+Web en React + Vite + Tailwind (estilo *framed-sheet*, IBM Plex, tema claro y oscuro) sobre los endpoints `/v1/analista/*` (`blindaje/api_analistas.py`, consultas en `blindaje/bitacora.py`, lógica de la cola en `blindaje/cola.py`):
+- **Inicio:** casos pendientes y monto en riesgo, los 5 más urgentes, el **embudo de decisiones** (operaciones → aprobadas → desafiadas → detenidas → revisadas, frente a las alertas del motor actual), detenidas y latencia p99 por día, desempeño frente al motor actual y por qué se detienen los casos.
+- **Cola de revisión:** tarjetas de conteo que filtran (todos, retenidas, rechazadas), filtros por texto, tipo, origen y monto (guardados en la URL), orden por riesgo × monto.
+- **Detalle del caso:** decisión final, lo que decía el modelo, probabilidad y quién la detuvo; razones, reglas con su precisión en validación, contribuciones SHAP con el valor de cada variable y todas las variables por grupo. El panel de decisión libera, confirma fraude (el destino entra a la lista restrictiva solo si es una cuenta o un comercio) o bloquea la cuenta con la confirmación del analista.
+- **Revisados** y **Guía del analista** (decisiones, orígenes, prioridad, reglas sin umbrales y variables).
+- Ayuda en línea (`?`) junto a cada concepto. Mientras se conecta Supabase (deuda crítica D2-01) el analista se identifica con su usuario en la barra lateral (cabecera `X-Analista`).
 
 ---
 
@@ -151,11 +157,11 @@ docker compose run --rm opa test /policies -v    # PASS 9/9  (en Git Bash: antep
 **La aplicación en contenedores** (perfiles; requieren `models/` y `data/state_snapshot.pkl`). Los datos del caso, el modelo y el estado se montan desde el equipo y nunca entran a la imagen:
 
 ```powershell
-docker compose --profile app up -d --build                                    # API :8000 y consola :8501
+docker compose --profile app up -d --build                                    # API :8000 con la web en /app
 $env:BLINDAJE_MODO_PRUEBAS="1"; docker compose --profile app --profile evaluacion up   # + sandbox y puente
 docker compose --profile app --profile carga run --rm locust                  # Locust en Linux
 ```
-Si la API local ya ocupa :8000 o :8501, usar `$env:BLINDAJE_API_PORT="8010"` y `$env:BLINDAJE_CONSOLA_PORT="8511"`.
+Si la API local ya ocupa :8000, usar `$env:BLINDAJE_API_PORT="8010"`.
 
 | Servicio | Puerto | Se activa con |
 |---|---|---|
@@ -215,7 +221,7 @@ Medido por el **sandbox oficial** (`models/sandbox_metrics.json`, 41.575 operaci
 | Ciencia de datos / ML | Modelo, umbrales, reporte | `blindaje/train.py`, `model.py`, `baseline.py` |
 | Seguridad + Cumplimiento | Reglas, equidad, confidencialidad | `policies/`, `blindaje/rules.py`, `fairness.py`, `.gitignore` |
 | DevOps | Docker, Grafana, Locust | `docker-compose.yml`, `infra/`, `loadtest/` |
-| Producto / UX | Consola, mensajes al cliente, pitch | `console/app.py`, `blindaje/reasons.py` |
+| Producto / UX | Interfaz de analistas, mensajes al cliente, pitch | `web/`, `blindaje/api_analistas.py`, `blindaje/reasons.py` |
 
 ---
 
@@ -224,7 +230,7 @@ Medido por el **sandbox oficial** (`models/sandbox_metrics.json`, 41.575 operaci
 1. **El problema (30 s):** hoy el fraude se detecta hasta 15 minutos después y el dinero sale en segundos. En sep–oct el motor actual tiene 91,7 % de falsos positivos y alerta el 56,5 % del fraude.
 2. **Una operación normal (30 s):** `requests.http` → `aprobar` en milisegundos, sin fricción.
 3. **Una toma de cuenta (1 min):** `bridge --mostrar --limite 500` → RETENER con razones como "secuencia típica de toma de cuenta" o "la cuenta destino recibió de N remitentes".
-4. **El analista (1 min):** consola → caso priorizado con su explicación → fraude confirmado → el destino entra a la lista restrictiva.
+4. **El analista (1 min):** http://127.0.0.1:8000/app → «Revisar el más urgente» → por qué se detuvo (reglas y SHAP con valores) → fraude confirmado → el destino entra a la lista restrictiva y aparece el siguiente caso.
 5. **Escala (1 min):** Grafana durante Locust: 150 TPS y p99 < 300 ms.
 6. **Resultados y roadmap (1 min):** tabla de la sección 5, auditoría de equidad, `deudas.md` y fases 2 a 5.
 

@@ -31,7 +31,7 @@ def test_reporte_cumple_puerta_de_calidad():
 
 def test_destino_nuevo_nunca_resta_riesgo_cuando_es_1(data):
     """D1-03: si destino_nuevo = 1 su contribución SHAP nunca es negativa. Una contribución negativa solo
-    aparece con destino_nuevo = 0 (destino conocido), y por eso la consola muestra variable Y valor."""
+    aparece con destino_nuevo = 0 (destino conocido), y por eso la interfaz muestra variable Y valor."""
     from blindaje.datos import split_masks
     from blindaje.model import MODEL_FEATURES, Scorer, add_anomaly
     from blindaje.replay import build_features

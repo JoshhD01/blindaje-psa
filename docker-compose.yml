@@ -5,10 +5,10 @@
 #   Interfaces web: :8088 Adminer (Postgres) · :5540 Redis Insight (Valkey) · :8089 Kafka UI
 #
 # La aplicación también corre en contenedores (perfiles; requieren models/ y data/state_snapshot.pkl):
-#   docker compose --profile app up -d --build                                  # API :8000 y consola :8501
+#   docker compose --profile app up -d --build                                  # API :8000 y web de analistas en /app
 #   BLINDAJE_MODO_PRUEBAS=1 docker compose --profile app --profile evaluacion up # + sandbox y puente (sep–oct)
 #   docker compose --profile app --profile carga run --rm locust                # Locust en Linux (150 TPS)
-# Puertos solo en 127.0.0.1 (no se exponen a la red). BLINDAJE_API_PORT / BLINDAJE_CONSOLA_PORT los cambian.
+# Puertos solo en 127.0.0.1 (no se exponen a la red). BLINDAJE_API_PORT lo cambia.
 name: blindaje-psa
 
 services:
@@ -141,16 +141,6 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/salud', timeout=2)"]
       interval: 5s
       retries: 24
-
-  consola:
-    profiles: [app]
-    image: blindaje-psa:local
-    command: ["streamlit", "run", "console/app.py", "--server.address", "0.0.0.0", "--server.port", "8501"]
-    ports: ["127.0.0.1:${BLINDAJE_CONSOLA_PORT:-8501}:8501"]
-    environment: *entorno-app
-    volumes: *montajes-app
-    depends_on:
-      api: {condition: service_healthy}
 
   sandbox:                           # sandbox oficial del reto; escucha solo en 127.0.0.1 de su contenedor
     profiles: [evaluacion]
