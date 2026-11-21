@@ -1,0 +1,23 @@
+# Entorno
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+
+# Datos y artefactos generados (no se suben)
+data/
+models/
+*.db
+*.db-journal
+
+# Confidencial: umbrales reales
+policies/data.json
+models/thresholds.json
+
+# Locust
+*.csv.locust
+loadtest/*_stats*.csv
+
+# Paquete del reto: datos bajo acuerdo de confidencialidad y material de organizadores. No sale del entorno.
+Caso_de_estudio_Yuma_Pay/

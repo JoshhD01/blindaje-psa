@@ -1,0 +1,142 @@
+"""API de decisión de BLINDAJE PSA (FastAPI).
+
+    uvicorn blindaje.api:app --port 8000
+
+POST /v1/score     transacción (esquema Transaccion del sandbox) → decisión con puntaje y razones
+POST /v1/eventos   eventos de sesión y dispositivo (uno o lista) → actualizan el estado vivo
+POST /v1/lista     agrega un destino a la lista restrictiva (fraude confirmado por analista)
+POST /v1/estado/recargar  vuelve al snapshot de warm_state (solo pruebas con el sandbox)
+GET  /v1/salud     estado del servicio y adaptadores
+GET  /metrics      métricas de Prometheus
+"""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from typing import Literal
+
+from fastapi import FastAPI, Response
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from pydantic import BaseModel, Field
+
+from blindaje.audit import AuditLog
+from blindaje.engine import BlindajeEngine
+
+LAT = Histogram("blindaje_decision_seconds", "Latencia de la decisión",
+                buckets=(.001, .0025, .005, .01, .025, .05, .1, .2, .3, .5, 1))
+DEC = Counter("blindaje_decisiones_total", "Decisiones por tipo", ["decision"])
+RULE_FAIL = Counter("blindaje_reglas_fallidas_total", "Decisiones tomadas sin respuesta del motor de reglas")
+EVENTS = Counter("blindaje_eventos_total", "Eventos de sesión aplicados al estado")
+
+
+class Transaccion(BaseModel):
+    id_transaccion: str
+    fecha_hora: str = Field(pattern=r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
+    id_cliente: str
+    tipo_operacion: Literal["transferencia_inmediata", "pago_qr", "retiro_corresponsal", "retiro_cajero",
+                            "pago_servicios", "recarga_celular", "compra_tarjeta_virtual"]
+    canal: Literal["app", "corresponsal", "cajero"]
+    monto_cop: int = Field(ge=0)
+    saldo_antes_cop: int
+    id_destino: str
+    tipo_destino: Literal["cuenta_yuma", "otra_entidad", "comercio", "corresponsal", "cajero", "servicio", "operador"]
+    destino_nuevo: Literal[0, 1]
+    id_dispositivo: str
+    dispositivo_nuevo: Literal[0, 1]
+    cambio_clave_24h: Literal[0, 1]
+    cambio_sim_48h: Literal[0, 1]
+    departamento_ip: str = ""            # se recibe pero NO se usa (no discriminación)
+    ip_departamento_distinto: Literal[0, 1]
+    antiguedad_cuenta_dias: int
+
+
+class Evento(BaseModel):
+    id_evento: str = ""
+    fecha_hora: str = Field(pattern=r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
+    id_cliente: str
+    tipo_evento: Literal["inicio_sesion", "registro_dispositivo", "cambio_clave", "cambio_sim_detectado"]
+    id_dispositivo: str = ""
+    sistema_operativo: str = ""
+    departamento_ip: str = ""
+    resultado: Literal["exitoso", "fallido"] = "exitoso"
+
+
+class Decision(BaseModel):
+    id_transaccion: str
+    decision: Literal["aprobar", "desafiar", "retener", "rechazar"]
+    puntaje: float
+    nivel_modelo: str
+    razones: list[str]
+    reglas_activadas: list[str]
+    mensaje_cliente: str
+    version_modelo: str
+    version_reglas: str
+    reglas_ok: bool
+    latencia_ms: float
+
+
+class Lista(BaseModel):
+    destino: str
+
+
+engine: BlindajeEngine | None = None
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    global engine
+    audit = AuditLog()
+    engine = BlindajeEngine(audit=audit)
+    print(f"BLINDAJE PSA listo · modelo {engine.scorer.version} · estado {engine.store.backend} · "
+          f"reglas {engine.rules.version}")
+    yield
+    audit.close()
+
+
+app = FastAPI(title="BLINDAJE PSA · API de decisión", version="1.0.0", lifespan=lifespan,
+              description="Califica cada operación ANTES de autorizarla. Nunca bloquea cuentas: "
+                          "el bloqueo definitivo lo decide un analista.")
+
+
+@app.post("/v1/score", response_model=Decision)
+async def score(t: Transaccion):
+    # Trabajo de CPU de ~5 ms: se ejecuta en el event loop, en serie. Con hilos, el GIL y el cambio de
+    # contexto multiplicaban la latencia bajo carga. Para escalar se agregan procesos (ver deudas.md).
+    with LAT.time():
+        out = engine.score(t.model_dump())
+    DEC.labels(out["decision"]).inc()
+    if not out["reglas_ok"]:
+        RULE_FAIL.inc()
+    return out
+
+
+@app.post("/v1/eventos")
+async def eventos(evs: Evento | list[Evento]):
+    lst = evs if isinstance(evs, list) else [evs]
+    for e in lst:
+        engine.event(e.model_dump())
+    EVENTS.inc(len(lst))
+    return {"aplicados": len(lst)}
+
+
+@app.post("/v1/lista")
+async def lista(item: Lista):
+    engine.lista(item.destino)
+    return {"agregado": item.destino}
+
+
+@app.post("/v1/estado/recargar")
+def recargar():
+    """Solo para pruebas con el sandbox: vuelve al estado cargado por warm_state."""
+    ok = engine.reload_snapshot()
+    return {"recargado": ok, "nota": None if ok else "solo disponible con estado en memoria y snapshot"}
+
+
+@app.get("/v1/salud")
+def salud():
+    return {"estado": "ok", "version_modelo": engine.scorer.version, "estado_vivo": engine.store.backend,
+            "reglas": engine.rules.version, "bitacora_descartadas": engine.audit.dropped if engine.audit else 0}
+
+
+@app.get("/metrics")
+def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)

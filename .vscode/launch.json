@@ -1,0 +1,140 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "0. Sandbox Yuma Pay (:8080)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/Caso_de_estudio_Yuma_Pay/04_Sandbox_API/mock_api.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "1. Línea base (motor actual)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "blindaje.baseline",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      },
+      "justMyCode": true,
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "2. Entrenar modelo",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "blindaje.train",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      },
+      "justMyCode": true,
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "3. Cargar estado hasta 2026-09-01",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "blindaje.warm_state",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      },
+      "justMyCode": true,
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "4. API de decisión (FastAPI)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      },
+      "justMyCode": true,
+      "console": "integratedTerminal",
+      "args": [
+        "blindaje.api:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8000"
+      ]
+    },
+    {
+      "name": "5. Puente al sandbox (sep–oct)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "blindaje.bridge",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      },
+      "justMyCode": true,
+      "console": "integratedTerminal",
+      "args": [
+        "--mostrar"
+      ]
+    },
+    {
+      "name": "6. Consola de analistas (Streamlit)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "streamlit",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      },
+      "justMyCode": true,
+      "console": "integratedTerminal",
+      "args": [
+        "run",
+        "console/app.py",
+        "--server.port",
+        "8501"
+      ]
+    },
+    {
+      "name": "7. Consumidor de Kafka",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "blindaje.stream",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "PYTHONIOENCODING": "utf-8",
+        "BLINDAJE_STATE": "valkey"
+      },
+      "justMyCode": true,
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Pytest",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      },
+      "justMyCode": true,
+      "console": "integratedTerminal",
+      "args": [
+        "-q"
+      ]
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Demo completa",
+      "configurations": [
+        "0. Sandbox Yuma Pay (:8080)",
+        "4. API de decisión (FastAPI)",
+        "6. Consola de analistas (Streamlit)"
+      ],
+      "stopAll": true
+    }
+  ]
+}

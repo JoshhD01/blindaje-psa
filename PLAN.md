@@ -1,0 +1,249 @@
+# Plan de ejecución en VS Code — BLINDAJE PSA (MVP, Fase 1)
+
+**Objetivo del MVP:** calificar cada operación de Yuma Pay **antes de autorizarla**, en menos de 300 ms y con picos de 150 transacciones por segundo, bajando los falsos positivos por debajo del 60 % sin dejar pasar más fraude, explicando cada decisión y sin bloquear cuentas sin un analista.
+
+El repositorio está construido sobre el paquete del reto (`Caso_de_estudio_Yuma_Pay/`): sus datos (`03_Datos/`), su línea base (`linea_base.py`) y su sandbox (`04_Sandbox_API/mock_api.py`). El núcleo corre **sin Docker**. Valkey, OPA, PostgreSQL, Kafka, Prometheus y Grafana son adaptadores opcionales en `docker-compose.yml`. Lo que falta del stack completo está en [`deudas.md`](deudas.md).
+
+---
+
+## 0. Mapa: paso del VSM → archivo → tecnología
+
+| Paso del VSM | Qué hace | Archivo | Tecnología (por defecto → opcional) |
+|---|---|---|---|
+| 1. Capturar el evento | Recibe operaciones y eventos de sesión | `blindaje/api.py` (`/v1/score`, `/v1/eventos`), `blindaje/bridge.py`, `blindaje/stream.py` | HTTP → Apache Kafka |
+| 2. Enriquecer el contexto | Perfil vivo, secuencia de toma de cuenta, señales de mula y lista restrictiva | `blindaje/features.py`, `blindaje/state.py` | Memoria → Valkey |
+| 3. Calificar el riesgo | Modelo + reglas duras | `blindaje/model.py`, `blindaje/train.py`, `blindaje/rules.py`, `policies/blindaje.rego` | XGBoost + Isolation Forest; reglas en Python → OPA |
+| 4. Explicar la decisión | Razones en español, mensaje al cliente y bitácora | `blindaje/reasons.py`, `blindaje/audit.py` | SHAP nativo de XGBoost; SQLite → PostgreSQL |
+| 5. Decidir con fricción justa | `aprobar` / `desafiar` / `retener` / `rechazar` | `blindaje/decision.py`, `blindaje/engine.py` | FastAPI |
+| 6. Revisar casos priorizados | Cola por riesgo × monto; bloqueo solo por analista | `console/app.py` | Streamlit |
+| 7. Aprender | Etiquetas del analista para reentrenar | tabla `etiquetas` (Fase 2: Airflow + MLflow) | SQLite / PostgreSQL |
+| 8. Vigilar | Latencia, TPS, decisiones y fallas de reglas | `/metrics`, `infra/prometheus.yml`, `infra/grafana/` | Prometheus + Grafana |
+| 9. Proteger y cumplir | No discriminación, confidencialidad | `blindaje/fairness.py`, `.gitignore` | Auditoría propia (Fase 2: Fairlearn) |
+| Evidencia | Línea base, sandbox y carga | `blindaje/baseline.py`, `models/report.json`, `models/sandbox_metrics.json`, `loadtest/locustfile.py` | Locust |
+
+```
+YUMA/
+├── Caso_de_estudio_Yuma_Pay/   # paquete del reto (no se modifica)
+├── blindaje/                   # paquete Python: datos, variables, modelo, reglas, API, puente, Kafka
+├── console/                    # consola de analistas (Streamlit)
+├── policies/                   # reglas en Rego + pruebas (data.json local, confidencial)
+├── config/                     # umbrales y reglas de EJEMPLO (ficticios)
+├── loadtest/                   # Locust
+├── infra/                      # Postgres, Prometheus, Grafana
+├── tests/                      # pytest
+├── data/  models/              # se generan; NO se suben a Git
+├── docker-compose.yml          # infraestructura opcional
+├── deudas.md                   # lo que falta del stack completo
+└── .vscode/                    # depuración, tareas y extensiones
+```
+
+---
+
+## 1. Lo que el caso cambió frente al plan original
+
+| Tema | Plan original | Caso real → decisión |
+|---|---|---|
+| Datos | `data_gen.py` sintético propio | Se usan los CSV del caso: `transacciones.csv` (120.972, 1,41 % fraude), `eventos_app.csv`, `clientes.csv`, `alertas.csv` |
+| Decisiones | APROBAR / VERIFICAR / RETENER | Las del sandbox: `aprobar`, `desafiar`, `retener`, `rechazar` (`rechazar` solo con destino reportado) |
+| Línea base | 92,7 % de FP simulado | `linea_base.py`: 89,0 % FP y 62,6 % detectado en toda la muestra; **91,7 % FP y 56,5 % en sep–oct** |
+| Señales | `call_active`, `rooted_device` | No existen en los datos; se usan las que trae el caso más las calculadas (sección 4) |
+| Evaluación | `report.json` propio | Split temporal + sandbox oficial: solo se deciden sep–oct (lo anterior entrena y calienta el estado) |
+| Desafiar | — | El sandbox cuenta `desafiar` como detectado y no como falso positivo → **presupuesto de desafíos de 3 %** para no trasladar la fricción al cliente |
+| `00_Organizadores/` | — | No se lee: muestra cómo se simuló el fraude y el README pide no compartirlo |
+
+---
+
+## 2. Requisitos y entorno (15 minutos)
+
+- VS Code, **Python 3.12 o 3.13**, Git. Docker Desktop solo para la infraestructura opcional.
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt            # núcleo
+pip install -r requirements-infra.txt      # opcional: Valkey, Postgres, Kafka
+copy .env.example .env
+copy config\opa-data.example.json policies\data.json   # umbrales de reglas (luego los reales, confidenciales)
+```
+
+`Ctrl+Shift+P` → **Python: Select Interpreter** → `.venv`. Si PowerShell bloquea la activación: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+> **Windows:** usa `127.0.0.1` y no `localhost`. Con `localhost` cada conexión intenta primero IPv6 y espera ~2 s.
+
+**Listo cuando:** `python -m pytest` pasa (22 pruebas).
+
+---
+
+## 3. Construcción paso a paso (núcleo, sin Docker)
+
+### Paso A — Línea base (Datos)
+```powershell
+python -m blindaje.baseline
+```
+Reproduce el caso (9.687 alertas, 89,0 % FP, 62,6 % detectado, 85,4 % del monto) y calcula la misma medida en sep–oct.
+
+### Paso B — Variables (Datos)
+`blindaje/features.py` es la **única fuente de verdad**. El mismo código se usa al entrenar (recorrido temporal en `replay.py`) y en línea (`engine.py`). Las pruebas `test_sin_informacion_del_futuro` y `test_paridad_entrenamiento_vs_linea` lo garantizan.
+
+- **De la operación:** tipo, canal, tipo de destino, monto, hora y madrugada, destino nuevo, dispositivo nuevo, cambio de clave en 24 h, cambio de SIM en 48 h, IP en un departamento distinto al habitual, antigüedad de la cuenta.
+- **Comportamiento:** monto/saldo, monto frente a la mediana y al p95 del cliente, ráfagas en 10 min, 1 h y 24 h, acumulado, destinos nuevos y distintos.
+- **Toma de cuenta:** logins fallidos en 1 h y 24 h, minutos desde el registro de dispositivo, el cambio de clave y el de SIM, dispositivos en 7 días, dispositivo conocido, secuencia "dispositivo nuevo → cambio → salida".
+- **Red de cuentas:** remitentes distintos del destino en 24 h y 7 d, víctimas nuevas del destino, antigüedad del destino, entradas y remitentes del origen, razón salida/entradas (mula).
+- **Lista restrictiva dinámica:** destinos con fraude confirmado por un analista en `alertas.csv`, activos desde el momento de la revisión (sin futuro).
+- **Excluidas (no discriminación):** departamento, rango de edad, departamento de la IP en bruto, saldo en bruto (equivale a ingresos), tipo de cliente.
+
+### Paso C — Modelo (ML)
+```powershell
+python -m blindaje.train        # ~30 s
+```
+1. Entrenamiento may–jul. Isolation Forest aporta un puntaje de anomalía.
+2. XGBoost: número de árboles elegido con julio y reentrenado con may–jul.
+3. Agosto: calibración isotónica y umbrales. RETENER = máximo fraude detectado con precisión ≥ 55 %; DESAFIAR = la franja siguiente hasta el 3 % de las operaciones (`--target-precision`, `--challenge-budget`).
+4. Septiembre–octubre (nunca visto): comparación con el motor actual en la misma ventana → `models/report.json`, que incluye la puerta de calidad, el detalle por modalidad, la fricción, la auditoría de equidad y la proyección a la prevalencia real.
+
+### Paso D — Reglas duras (Seguridad + Cumplimiento)
+`blindaje/rules.py` ≡ `policies/blindaje.rego` (mismo contrato). Aplican siempre; gana la decisión más estricta.
+- `rechazar`: destino de otra entidad o comercio reportado por fraude confirmado.
+- `desafiar`: cuenta Yuma reportada (también recibe pagos legítimos), dispositivo y destino nuevos, cambio de clave y destino nuevo, varios logins fallidos.
+- `retener`: cambio de SIM reciente + dispositivo nuevo + monto alto (posible SIM swap).
+
+Los umbrales viven en `policies/data.json` (confidencial, en `.gitignore`). Para presentar se usa `config/opa-data.example.json`.
+Hallazgo de validación: donde el modelo no marca, las reglas no encuentran fraude adicional. Quedan como red de seguridad ante modalidades nuevas o una falla del modelo.
+
+### Paso E — API de decisión (Backend)
+Run and Debug → **4. API de decisión**, o:
+```powershell
+python -m blindaje.warm_state                 # estado hasta 2026-09-01 → data/state_snapshot.pkl
+uvicorn blindaje.api:app --host 127.0.0.1 --port 8000
+```
+- Docs: http://127.0.0.1:8000/docs · Ejemplos: `requests.http` (extensión REST Client).
+- Respuesta: `decision`, `puntaje`, `razones` (hasta 3, en español), `reglas_activadas`, `mensaje_cliente`, `version_modelo`, `version_reglas`, `reglas_ok` y `latencia_ms`.
+- Cada decisión queda en la bitácora (`data/blindaje.db`) con variables, contribuciones SHAP y versiones, escrita en segundo plano.
+- La API **nunca bloquea cuentas**.
+
+### Paso F — Sandbox oficial (todo el equipo)
+```powershell
+python Caso_de_estudio_Yuma_Pay\04_Sandbox_API\mock_api.py      # :8080
+python -m blindaje.bridge --mostrar                             # sep–oct, ~30 min
+```
+El puente reinicia el sandbox y recarga el estado de la API. Descarta sin decidir lo anterior al 1 de septiembre, envía los eventos de sesión y la lista restrictiva en orden de tiempo, califica cada operación y publica la decisión. El resultado queda en `models/sandbox_metrics.json`. Para una demo corta: `--limite 500`.
+
+### Paso G — Consola de analistas (Producto/UX)
+```powershell
+streamlit run console\app.py     # http://127.0.0.1:8501 (correr desde la raíz: lee .streamlit/config.toml)
+```
+Cola de retenidas y rechazadas ordenada por monto en riesgo (probabilidad × monto; si una regla detuvo la operación cuenta al menos 50 %), con filtros por decisión, tipo, monto, origen (solo modelo / con reglas) y búsqueda por id, cliente o destino. Se revisa un caso marcando la casilla de su fila; **¿Por qué?** muestra la auditoría completa. **Legítima: liberar** / **Fraude confirmado** guardan la etiqueta y, si es fraude, agregan el destino a la lista restrictiva. Para **bloquear la cuenta** se marca la casilla y la confirmación del analista; queda en la misma etiqueta de fraude. Las operaciones `PRUEBA-*` y `DEMO-*` se ocultan salvo que se active **Incluir operaciones de prueba**. Pestañas de indicadores (motor actual frente a BLINDAJE PSA y medición del sandbox) y de auditoría de una decisión (contribuciones SHAP con nombres legibles). `.streamlit/config.toml` oculta el botón Deploy y apaga el envío de estadísticas de uso.
+
+---
+
+## 4. Infraestructura opcional (Docker)
+
+```powershell
+docker compose up -d
+docker compose run --rm opa test /policies -v    # PASS 6/6  (en Git Bash: anteponer MSYS_NO_PATHCONV=1)
+```
+
+| Servicio | Puerto | Se activa con |
+|---|---|---|
+| Valkey | 127.0.0.1:6379 | `BLINDAJE_STATE=valkey` y luego `python -m blindaje.warm_state` |
+| OPA | 127.0.0.1:8181 | `BLINDAJE_RULES=opa` (si no responde en 50 ms decide el modelo y sale `reglas_ok=false`) |
+| PostgreSQL | 127.0.0.1:15432 (blindaje/blindaje) | `BLINDAJE_AUDIT=postgres` (15432 porque 5432/5433 suelen estar ocupados) |
+| Kafka | 127.0.0.1:29092 | `python -m blindaje.stream` + `python -m blindaje.bridge --kafka` (requiere Valkey) |
+| Prometheus | http://127.0.0.1:9090 | lee `/metrics` de la API |
+| Grafana | http://127.0.0.1:3000 (admin/admin) | carpeta **BLINDAJE PSA** → tablero **Operación** |
+| Adminer (UI de PostgreSQL) | http://127.0.0.1:8088 | Sistema **PostgreSQL**, servidor `postgres`, usuario/clave/base `blindaje` |
+| Redis Insight (UI de Valkey) | http://127.0.0.1:5540 | Si no aparece la base: **Add Redis database** → host `valkey`, puerto `6379` |
+| Kafka UI | http://127.0.0.1:8089 | Clúster `blindaje` precargado: tópicos `session-events` y `lista-restrictiva` |
+
+> Valkey (6379), PostgreSQL (15432) y Kafka (29092) no son páginas web: el navegador muestra error aunque estén arriba. Para verlos se usan las tres interfaces de arriba o `python probar_casos.py --infra`.
+
+### Prueba de carga (DevOps)
+```powershell
+python -m loadtest.carga_abierta --tps 150 --segundos 60          # evidencia en Windows
+locust -f loadtest\locustfile.py --host http://127.0.0.1:8000 --headless -u 150 -r 50 -t 60s   # Linux/Docker
+```
+**Listo cuando:** 150 TPS, 0 fallas y p99 < 300 ms. Captura de Grafana durante la prueba = evidencia para el jurado. La carga también modifica el estado vivo: después llamar a `POST /v1/estado/recargar` antes de volver a correr el puente. Conviene levantar la API con `BLINDAJE_SQLITE=data/carga.db` para no llenar la cola de la consola con operaciones de prueba.
+
+---
+
+## 5. Resultados (septiembre–octubre, nunca vistos por el modelo)
+
+Medido por el **sandbox oficial** (`models/sandbox_metrics.json`, 41.575 operaciones decididas una a una por HTTP). El reporte offline (`models/report.json`) da exactamente las mismas decisiones: 39.447 aprobar, 1.217 desafiar, 763 retener y 148 rechazar.
+
+| Indicador (sep–oct) | Motor actual | BLINDAJE PSA |
+|---|---|---|
+| Falsos positivos | 91,7 % | **46,3 %** (meta < 60 %) |
+| Fraude detectado | 56,5 % | **99,8 %** (493 de 494) |
+| Monto de fraude protegido | 80,1 % alertado (71,5 % sin contar la segunda salida de las mulas) | **99,98 %** |
+| Momento de la decisión | hasta 15 min **después** de autorizar | **antes** de autorizar |
+| Alertas para analistas | 3.352 | **911** (−73 %) |
+| Operaciones sin fricción | — | 94,9 % (2,95 % de las legítimas con desafío; 1,03 % retenidas) |
+| Latencia en el sandbox | — | p50 14 ms · p99 47 ms |
+| Por modalidad (detectado) | toma de cuenta 58,6 · SIM swap 86,0 · ingeniería social 12,7 · QR 30,0 · mula 86,1 | 100 · 100 · 98,7 · 100 · 100 |
+
+**Carga** (`python -m loadtest.carga_abierta --tps 150 --segundos 60`, un solo proceso, estado en memoria): 150,0 TPS sostenidos, 0 fallas, p50 3 ms, p99 39 ms, ninguna sobre 300 ms. Al doble del pico (≈286 TPS): 0 fallas y p99 de 282 ms. En lazo cerrado la API rinde ~550 operaciones/s.
+> En Windows, Locust (gevent) y los clientes asyncio con cientos de conexiones se saturan antes que la API y miden su propia cola. Por eso la evidencia se toma con `carga_abierta.py`. Locust sigue disponible para Linux o Docker.
+
+**Lectura honesta para el jurado:**
+- Los datos del caso son sintéticos y sus modalidades son muy separables. El PR-AUC de validación es 0,98, así que con datos reales los números serán más bajos.
+- La muestra trae 1,41 % de fraude frente a ~0,01 % real, y también está enriquecida en operaciones legítimas riesgosas. Escalando frente al motor actual se proyectan **~1.090 alertas al día frente a 4.000**. La tasa cruda de legítimas retenidas no se puede extrapolar a producción; el piloto en sombra (Fase 2) recalibra los umbrales.
+- Equidad: ningún rango de edad queda marcado. **Cauca** queda marcado (17 legítimas retenidas frente a ~9 esperadas, p < 0,01), por cuentas más nuevas y montos más altos, no por variables de región. Queda en vigilancia (`deudas.md`).
+- Las reglas duras no agregan detección sobre el modelo en validación. Se mantienen como red de seguridad y como control auditable.
+
+---
+
+## 6. Reparto del equipo
+
+| Rol | Responsable de | Archivos |
+|---|---|---|
+| Backend / integración | API, puente al sandbox, Kafka | `blindaje/api.py`, `engine.py`, `bridge.py`, `stream.py` |
+| Ingeniería de datos | Lectura del caso, variables, estado | `blindaje/datos.py`, `features.py`, `state.py`, `replay.py` |
+| Ciencia de datos / ML | Modelo, umbrales, reporte | `blindaje/train.py`, `model.py`, `baseline.py` |
+| Seguridad + Cumplimiento | Reglas, equidad, confidencialidad | `policies/`, `blindaje/rules.py`, `fairness.py`, `.gitignore` |
+| DevOps | Docker, Grafana, Locust | `docker-compose.yml`, `infra/`, `loadtest/` |
+| Producto / UX | Consola, mensajes al cliente, pitch | `console/app.py`, `blindaje/reasons.py` |
+
+---
+
+## 7. Guion de la demo (5 minutos)
+
+1. **El problema (30 s):** hoy el fraude se detecta hasta 15 minutos después y el dinero sale en segundos. En sep–oct el motor actual tiene 91,7 % de falsos positivos y alerta el 56,5 % del fraude.
+2. **Una operación normal (30 s):** `requests.http` → `aprobar` en milisegundos, sin fricción.
+3. **Una toma de cuenta (1 min):** `bridge --mostrar --limite 500` → RETENER con razones como "secuencia típica de toma de cuenta" o "la cuenta destino recibió de N remitentes".
+4. **El analista (1 min):** consola → caso priorizado con su explicación → fraude confirmado → el destino entra a la lista restrictiva.
+5. **Escala (1 min):** Grafana durante Locust: 150 TPS y p99 < 300 ms.
+6. **Resultados y roadmap (1 min):** tabla de la sección 5, auditoría de equidad, `deudas.md` y fases 2 a 5.
+
+---
+
+## 8. Reglas del equipo
+
+- Nunca se suben a Git `data/`, `models/` ni `policies/data.json`. Revisar `git status` antes de cada `push`.
+- En la presentación no se muestran umbrales ni reglas reales: usar `config/*.example.json`.
+- Solo los datos sintéticos del caso, dentro del entorno de la hackatón.
+- La API nunca bloquea cuentas: el bloqueo definitivo es solo del analista.
+- No se usa `Caso_de_estudio_Yuma_Pay/00_Organizadores/`.
+
+---
+
+## 9. Problemas comunes
+
+| Síntoma | Solución |
+|---|---|
+| Cada llamada tarda ~2 s | Usar `127.0.0.1` en vez de `localhost` (Windows intenta IPv6 primero). |
+| `FileNotFoundError: models/metadata.json` | Falta `python -m blindaje.train`. |
+| Métricas del sandbox infladas o estado raro | El puente reinicia el sandbox y recarga el estado; si la API usa Valkey, repetir `warm_state`. |
+| `ports are not available ... 5432` | Hay un Postgres local; el compose usa 15432. |
+| `opa test` no encuentra `/policies` en Git Bash | `MSYS_NO_PATHCONV=1 docker compose run --rm opa test /policies -v` |
+| `rules_ok=false` / `reglas_ok=false` | OPA apagado con `BLINDAJE_RULES=opa`, o falta `policies/data.json`. |
+| Consola vacía | La API debe haber decidido algo (correr el puente) y usar la misma bitácora. |
+
+---
+
+## 10. Después del MVP
+
+Ver [`deudas.md`](deudas.md). En resumen:
+- **Fase 2 (piloto en sombra):** reentrenar con la tabla `etiquetas` (Airflow + MLflow), recalibrar umbrales a la prevalencia real, Fairlearn, OpenBao, mTLS y OpenSearch.
+- **Fase 3:** Keycloak + passkeys para ejecutar `desafiar`, Flink, Kubernetes + KEDA, Evidently.
+- **Fase 4:** Apache AGE para redes de mulas y SARLAFT, QR firmados y clasificador de reclamos.
+- **Fase 5:** CAMARA SIM Swap API, lista compartida de mulas y Chaos Mesh.

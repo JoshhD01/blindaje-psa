@@ -1,0 +1,42 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Infra: levantar",
+      "type": "shell",
+      "command": "docker compose up -d",
+      "problemMatcher": []
+    },
+    {
+      "label": "Infra: apagar",
+      "type": "shell",
+      "command": "docker compose down",
+      "problemMatcher": []
+    },
+    {
+      "label": "Reglas: probar (OPA)",
+      "type": "shell",
+      "command": "docker compose run --rm opa test /policies -v",
+      "problemMatcher": []
+    },
+    {
+      "label": "Pruebas (pytest)",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/Scripts/python.exe -m pytest -q",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Carga: 150 TPS por 60 s (evidencia)",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/Scripts/python.exe -m loadtest.carga_abierta --tps 150 --segundos 60",
+      "problemMatcher": []
+    },
+    {
+      "label": "Carga: 150 TPS por 60 s (Locust)",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/Scripts/locust.exe -f loadtest/locustfile.py --host http://127.0.0.1:8000 --headless -u 150 -r 50 -t 60s",
+      "problemMatcher": []
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+# BLINDAJE PSA
+
+Sistema antifraude en tiempo real para Yuma Pay (organización ficticia del reto de la hackatón). Califica cada operación **antes de autorizarla** (< 300 ms) y responde `aprobar`, `desafiar`, `retener` o `rechazar` con un puntaje, razones en español y un mensaje para el cliente. Nunca bloquea cuentas: eso lo decide un analista.
+
+- Plan de ejecución, comandos y guion de la demo: [`PLAN.md`](PLAN.md)
+- Problema: [`problematica.md`](problematica.md) · Mapa de flujo de valor: `VSM_Blindaje_PSA.drawio`
+- Lo que falta del stack completo: [`deudas.md`](deudas.md)
+
+## Inicio rápido (sin Docker)
+
+```powershell
+python -m venv .venv; .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy config\opa-data.example.json policies\data.json
+python -m blindaje.train                       # modelo + models/report.json
+python -m pytest                               # 22 pruebas
+python -m blindaje.warm_state                  # estado hasta el 1 de septiembre
+uvicorn blindaje.api:app --host 127.0.0.1 --port 8000
+python Caso_de_estudio_Yuma_Pay\04_Sandbox_API\mock_api.py
+python -m blindaje.bridge --mostrar            # evaluación oficial en el sandbox
+streamlit run console\app.py                   # consola de analistas
+```
+
+Datos 100 % sintéticos del paquete del reto. `data/`, `models/` y `policies/data.json` no se suben a Git.

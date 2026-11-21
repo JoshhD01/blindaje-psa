@@ -1,0 +1,5 @@
+# Adaptadores opcionales (docker-compose): Valkey, Postgres, Kafka
+-r requirements.txt
+valkey==6.2.0
+psycopg[binary]==3.3.9
+confluent-kafka==2.16.1

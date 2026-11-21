@@ -1,0 +1,5 @@
+{
+  "_nota": "Umbrales FICTICIOS. Los reales los escribe blindaje.train en models/thresholds.json (confidencial).",
+  "retener": 0.9,
+  "desafiar": 0.5
+}

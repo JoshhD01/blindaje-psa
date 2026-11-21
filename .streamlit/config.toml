@@ -1,0 +1,9 @@
+# Configuración de la consola de analistas (streamlit run console/app.py desde la raíz del repo)
+[client]
+toolbarMode = "minimal"      # oculta "Deploy" y el menú de desarrollo
+
+[browser]
+gatherUsageStats = false     # no enviar estadísticas de uso a Streamlit
+
+[server]
+address = "127.0.0.1"        # solo local

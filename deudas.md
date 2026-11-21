@@ -1,0 +1,91 @@
+# Deudas técnicas: lo que falta del stack completo del PLAN
+
+El MVP sigue la opción "núcleo + Docker opcional": el núcleo en Python corre sin Docker (estado en memoria, reglas en Python y bitácora en SQLite). Valkey, OPA, PostgreSQL, Prometheus, Grafana y Kafka están como adaptadores en `docker-compose.yml` y se activan con variables de entorno (`BLINDAJE_STATE`, `BLINDAJE_RULES`, `BLINDAJE_AUDIT`).
+
+Esta lista recoge lo que el PLAN y el VSM nombran y que **no** quedó construido, más lo que encontraron las pruebas de punta a punta. Para cada punto: qué es, la evidencia, quién lo cierra y cómo se sabe que quedó cerrado.
+
+**Cómo leer las tablas**
+
+- **ID:** `D1-NN` es estable. Se usa en commits y PRs (por ejemplo `fix(bridge): D1-02 ...`). No se renumera; una deuda cerrada se marca, no se borra.
+- **Prioridad:** **P1** = antes de la entrega o demo al jurado · **P2** = antes del piloto en sombra (Fase 2) · **P3** = conveniente, no bloquea.
+- **Esf. (esfuerzo):** **S** ≤ ½ día · **M** = 1–2 días · **L** > 2 días.
+- **Rol:** los de `PLAN.md §6`: Backend, Datos, ML, Seguridad (+ Cumplimiento), DevOps, Producto/UX.
+- **VSM:** paso del mapa de flujo de valor (`PLAN.md §0`): 1 capturar · 2 enriquecer · 3 calificar · 4 explicar · 5 decidir · 6 revisar · 7 aprender · 8 vigilar · 9 proteger y cumplir.
+- **Estado:** Abierta · En curso · Cerrada (con fecha y commit).
+
+## Deudas del MVP (Fase 1)
+
+### P1: antes de la demo
+
+| ID | Deuda y evidencia | Rol | Esf. | Criterio de cierre | VSM | Estado |
+|---|---|---|---|---|---|---|
+| D1-01 | **Repo sin ningún commit.** `master` está vacío y la rama principal esperada es `main`. Falta confirmar que los datos del caso (NDA), `data/`, `models/` y `policies/data.json` quedan fuera. | DevOps | S | Primer commit en `main`. `git ls-files` no muestra `Caso_de_estudio_Yuma_Pay/`, `data/`, `models/` ni `policies/data.json`. | 9 | Abierta |
+| D1-02 | **`bridge.py --limite` pisa la evidencia oficial.** Cualquier corrida escribe `models/sandbox_metrics.json` (`blindaje/bridge.py`, `main`). El 2026-11-21 una demo de 500 operaciones reemplazó el resultado de sep–oct (41.575 operaciones); se recuperó desde `models/sandbox_run.log`. | Backend | S | Con `--limite` el resultado va a otro archivo (o se exige `--salida`). Una demo corta deja intacto `models/sandbox_metrics.json`. | 8 | Abierta |
+| D1-03 | **SHAP contraintuitivo: "destino nuevo" baja el riesgo.** En T00091795 la variable `destino_nuevo` aporta −2,1 (escala logit). Un jurado puede preguntarlo. | ML | S | Explicación documentada (interacción con otras variables o sesgo de la muestra) o corrección en `blindaje/train.py`, revisada antes de la presentación. | 3, 4 | Abierta |
+
+### P2: antes del piloto en sombra
+
+| ID | Deuda y evidencia | Rol | Esf. | Criterio de cierre | VSM | Estado |
+|---|---|---|---|---|---|---|
+| D1-04 | **La bitácora no guarda `nivel_modelo`.** `engine.py` lo devuelve en la respuesta, pero no está en `COLUMNS` de `blindaje/audit.py` ni en `infra/postgres/init.sql`. Por eso la consola solo distingue "solo modelo" o "con reglas", y no sabe si el modelo solo habría detenido la operación. | Backend + Datos | S | Columna en SQLite y Postgres, escrita por la API. La consola muestra "solo modelo / solo reglas / ambos". | 4 | Abierta |
+| D1-05 | **Escala del puntaje para el analista.** El `puntaje` está calibrado (isotónica), pero los umbrales se aplican a la probabilidad cruda (`models/thresholds.json`: retener ≥ 0,0176). Hay operaciones retenidas que aparecen con 3 % de probabilidad, y el piso de 50 % para ordenar los casos con reglas (`PISO_RIESGO_REGLAS` en `console/app.py`) es arbitrario. | ML + Producto/UX | M | La consola muestra la banda respecto del umbral, y la prioridad de la cola sale de un criterio documentado y validado con sep–oct. | 3, 6 | Abierta |
+| D1-06 | **Brecha en la red de mulas.** En `probar_casos.py`, el caso `mula_solo_red` termina en `aprobar`: un octavo remitente envía un monto chico (4 % del saldo) a un destino nuevo que ya recibió de 7 en una hora. La red sola no alcanza; los otros dos casos de mula se marcan por el monto. | ML + Seguridad | M | Regla de red en `blindaje/rules.py` y `policies/blindaje.rego` (con prueba en `blindaje_test.rego`). `mula_solo_red` pasa y los falsos positivos de sep–oct (`models/report.json`) no suben. | 2, 3 | Abierta |
+| D1-07 | **Actualización no atómica del estado en Valkey** (antes #2). `ValkeyStore.update_txn` (`blindaje/state.py`) hace leer-modificar-escribir con `pipeline(transaction=False)`. Dos operaciones simultáneas del mismo cliente pueden perder una actualización. En la demo cada cliente opera en serie. | Backend | S | Script Lua o `WATCH/MULTI`. Una prueba con actualizaciones concurrentes del mismo cliente no pierde ninguna. | 2 | Abierta |
+| D1-08 | **`POST /v1/estado/recargar` expuesto** (sale de la antigua #9). Reinicia el estado vivo y no pide nada (`blindaje/api.py`). | Seguridad | S | El endpoint solo existe con una bandera de pruebas (p. ej. `BLINDAJE_MODO_PRUEBAS=1`). Sin ella responde 404. | 9 | Abierta |
+| D1-09 | **No hay CI.** No existe `.github/`. `pyflakes` se instaló a mano en el `.venv` y no está en ningún requirements. Las pruebas de punta a punta (`probar_casos.py`) solo se corren a mano. | DevOps | M | Workflow con pytest, pyflakes, `opa test /policies` y `probar_casos.py` contra la API levantada. `requirements-dev.txt` con las herramientas. | 8 | Abierta |
+| D1-10 | **La consola no tiene pruebas automáticas.** Los cambios del 2026-11-21 se validaron con un `AppTest` puntual y a mano en el navegador; ahí apareció un `TypeError` que pytest no habría detectado. | Producto/UX | S | `tests/test_console.py` con `streamlit.testing.v1.AppTest`: carga sin excepciones, filtros, etiquetado con bloqueo y auditoría, sobre una bitácora SQLite de prueba. | 6 | Abierta |
+| D1-11 | **No hay `Dockerfile` ni perfil `app`** (antes #4). La API, la consola y el puente corren en el equipo, no en contenedores. | DevOps | M | `docker compose --profile app up` levanta la API, la consola y el puente con los mismos adaptadores. | 8 | Abierta |
+
+### P3: conveniente
+
+| ID | Deuda y evidencia | Rol | Esf. | Criterio de cierre | VSM | Estado |
+|---|---|---|---|---|---|---|
+| D1-12 | **La recarga de estado no funciona con Valkey.** `/v1/estado/recargar` responde "solo disponible con estado en memoria". Las pruebas contra la API con Valkey (:8001) dejan rastro en el estado y hay que repetir `warm_state`. | Backend | S | La recarga vuelve al snapshot también con `BLINDAJE_STATE=valkey`. | 2 | Abierta |
+| D1-13 | **Prometheus solo lee la API :8000** (`infra/prometheus.yml`). La API del stack completo (:8001: Valkey + OPA + Postgres) no aparece en Grafana. | DevOps | S | Las dos APIs aparecen en el tablero "BLINDAJE PSA · Operación", separadas por instancia. | 8 | Abierta |
+| D1-14 | **Redis Insight no precarga la conexión.** Ignora las variables `RI_REDIS_*` (probado en 2.60.0 y 2.68.0). La conexión se registró por su API y quedó en el volumen `redisinsight-data`; con `docker compose down -v` se pierde. | DevOps | S | Conexión precargada al arrancar (archivo o script de arranque), o se acepta el paso manual ya documentado en `PLAN.md §4`. | 8 | Abierta |
+| D1-15 | **Locust en Windows** (antes #4b). Locust (gevent) se satura y se cuelga en esta máquina antes que la API; la evidencia de carga se toma con `loadtest/carga_abierta.py`. Es una limitación de la herramienta, no de la solución. | DevOps | S | Locust corrido en Linux o Docker con la evidencia guardada, o se acepta como limitación conocida. | 8 | Abierta |
+
+## Pasan a fases siguientes (antes listadas como Fase 1)
+
+Estaban en la lista de Fase 1, pero su propia descripción las ubicaba más adelante. Se conservan aquí para no perder el rastro.
+
+| Antes | Deuda | Fase nueva | Motivo |
+|---|---|---|---|
+| #1 | **Kafka como camino obligatorio de eventos.** Hoy existe (`blindaje/stream.py`, `bridge.py --kafka`), pero la demo usa por defecto `POST /v1/eventos`. Las transacciones actualizan el estado dentro de la API, no por un tópico `transactions`. | 3 | Con Kafka la demo depende de 3 contenedores más y de Valkey. El camino HTTP es igual de correcto para el sandbox. Va con Flink (Fase 3). |
+| #3 | **Varios workers de la API.** El estado en memoria es por proceso: para varios workers hace falta `BLINDAJE_STATE=valkey`. Además, en Windows uvicorn no reparte bien las conexiones entre workers (en la prueba uno atendió 3 veces más que otro), y con Valkey en Docker Desktop cada viaje cuesta ~1,5 ms. | 3 | Un solo proceso ya rinde ~550 operaciones/s (150 TPS con p99 de 39 ms). Escalar con varios procesos queda para Linux/Kubernetes. Depende de D1-07. |
+| #5 | **Reentrenamiento con las etiquetas de la consola.** Las etiquetas ya se guardan en la tabla `etiquetas`, pero `blindaje.train` todavía no las usa. | 2 | Necesita la política de qué etiqueta prevalece (analista frente a la verdad del caso) y versionado de modelos (Airflow + MLflow). |
+| #6 | **Umbrales recalibrados a la prevalencia real.** La muestra trae 1,41 % de fraude y además está enriquecida en operaciones legítimas riesgosas. `report.json` proyecta ~1.090 alertas al día escalando frente al motor actual, pero solo un piloto en sombra lo confirma. | 2 | Requiere tráfico real anonimizado. |
+| #7 | **Vigilancia de Cauca.** La auditoría de equidad marca Cauca: 17 legítimas retenidas frente a ~9 esperadas (p < 0,01), por cuentas más nuevas y montos más altos, no por variables de región. | 2 | Hay que revisarlo con mentores y con más datos antes de concluir. |
+| #8 | **Cifrado en tránsito y en reposo.** Hoy todo corre en 127.0.0.1 sin TLS, y SQLite y Postgres no están cifrados. | 2 | Fuera del alcance de una demo local. Ver OpenBao y mTLS más abajo. |
+| #9 | **Autenticación de la API y de la consola.** `/v1/score` y `/v1/lista` no piden credenciales, y la consola usa un nombre de analista libre. | 3 | Corre solo en local. En producción va detrás del API Gateway y Keycloak. La parte de `/v1/estado/recargar` pasó a D1-08. |
+
+## Tecnologías del VSM no implementadas (fases 2 a 5)
+
+| Tecnología | Para qué en el VSM | Estado en el MVP | Fase |
+|---|---|---|---|
+| Bytewax → Apache Flink | Variables por ventanas en streaming | Las ventanas se calculan en `features.py` con listas por cliente en memoria o Valkey | 3 |
+| Feast | Almacén de variables en línea y fuera de línea | `features.py` es la única fuente de verdad, con prueba de paridad entre entrenamiento y línea | 2–3 |
+| NetworkX → Apache AGE | Red de cuentas, mulas y SARLAFT | Contadores precalculados (remitentes distintos del destino, víctimas nuevas, entradas y salidas del origen) y lista restrictiva dinámica. Sin grafo ni componentes conexas | 4 |
+| OpenSearch | Bitácora de auditoría consultable | SQLite o Postgres con variables, contribuciones SHAP y versiones por decisión | 2 |
+| Keycloak + passkeys FIDO2 | Ejecutar el `desafiar` (autenticación reforzada) | La API devuelve `desafiar` y el mensaje al cliente; el desafío no se ejecuta | 3 |
+| Apache Airflow + MLflow | Reentrenamiento semanal y registro de modelos | `python -m blindaje.train` manual; versión por fecha y hash en `metadata.json` | 2 |
+| Fairlearn | Auditoría de equidad | `blindaje/fairness.py` propio (tasas por departamento y edad, prueba binomial) | 2 |
+| Evidently | Deriva de datos y del modelo | No existe; Grafana solo muestra latencia, TPS y decisiones | 3 |
+| OpenBao | Gestión de secretos | Credenciales de ejemplo en `docker-compose.yml` y `.env` (solo local) | 2 |
+| Linkerd + cert-manager | mTLS entre servicios | Sin TLS | 2 |
+| Presidio | Anonimizar textos (reclamos) | No aplica todavía: no hay textos en los datos | 4 |
+| Gitleaks | Evitar subir secretos a Git | Solo `.gitignore`; falta el hook de pre-commit | 2 |
+| Kubernetes + KEDA | Escalar con la demanda (picos de quincena) | Docker Compose local | 3 |
+| Alertmanager | Alertas operativas | Prometheus sin reglas de alerta | 3 |
+| Appsmith | Consola de casos de producción | Streamlit | 3 |
+| CAMARA SIM Swap API | Consultar al operador si hubo cambio de SIM | Se usa `cambio_sim_48h` y el evento `cambio_sim_detectado` de los datos | 5 |
+| Lista compartida de mulas | Intercambio entre entidades | Lista restrictiva interna a partir de confirmaciones de analistas | 5 |
+| Biometría de comportamiento | Ritmo de tecleo y forma de usar el celular | No hay estas señales en los datos | 5 |
+| RootBeer, llamada activa (SDK OWASP MASVS) | Detectar root o llamada en curso durante la operación | No hay estas columnas en los datos del caso | 1 · 3 |
+| QR firmados (PyJWT) | Evitar QR falsos | Se detecta el patrón del comercio que recibe de muchas víctimas nuevas | 4 |
+| Clasificador de reclamos | Responder en menos de 3 días | No hay datos de reclamos | 4 |
+| Chaos Mesh | Pruebas de resiliencia | Solo la degradación de OPA (si no responde en 50 ms, decide el modelo con `reglas_ok=false`) | 5 |
+
+## Registro de cambios
+
+- **2026-11-21:** reorganización por prioridad con IDs `D1-NN`, rol, esfuerzo y criterio de cierre. Se sumaron 11 deudas nuevas encontradas en las pruebas de punta a punta (`probar_casos.py`), la infraestructura Docker y la revisión de la consola (D1-01 a D1-06, D1-09, D1-10 y D1-12 a D1-14). La antigua #9 se dividió (la parte de `/v1/estado/recargar` pasó a D1-08). Siete puntos pasaron a fases siguientes.

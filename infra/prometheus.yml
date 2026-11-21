@@ -1,0 +1,8 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: blindaje-api
+    static_configs:
+      # La API corre en el equipo anfitrión (VS Code / uvicorn), no en un contenedor
+      - targets: ["host.docker.internal:8000"]
