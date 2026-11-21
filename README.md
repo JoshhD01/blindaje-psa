@@ -13,9 +13,10 @@ python -m venv .venv; .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 copy config\opa-data.example.json policies\data.json
 python -m blindaje.train                       # modelo + models/report.json
-python -m pytest                               # 22 pruebas
+pip install -r requirements-dev.txt; python -m ruff check .
+python -m pytest                               # unitarias + las que usan datos y modelo
 python -m blindaje.warm_state                  # estado hasta el 1 de septiembre
-uvicorn blindaje.api:app --host 127.0.0.1 --port 8000
+$env:BLINDAJE_MODO_PRUEBAS="1"; uvicorn blindaje.api:app --host 127.0.0.1 --port 8000
 python Caso_de_estudio_Yuma_Pay\04_Sandbox_API\mock_api.py
 python -m blindaje.bridge --mostrar            # evaluación oficial en el sandbox
 streamlit run console\app.py                   # consola de analistas

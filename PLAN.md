@@ -61,6 +61,7 @@ YUMA/
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt            # núcleo
+pip install -r requirements-dev.txt        # calidad: ruff y cobertura (incluye el núcleo)
 pip install -r requirements-infra.txt      # opcional: Valkey, Postgres, Kafka
 copy .env.example .env
 copy config\opa-data.example.json policies\data.json   # umbrales de reglas (luego los reales, confidenciales)
@@ -70,7 +71,9 @@ copy config\opa-data.example.json policies\data.json   # umbrales de reglas (lue
 
 > **Windows:** usa `127.0.0.1` y no `localhost`. Con `localhost` cada conexión intenta primero IPv6 y espera ~2 s.
 
-**Listo cuando:** `python -m pytest` pasa (22 pruebas).
+**Listo cuando:** `python -m ruff check .` no reporta nada y `python -m pytest` pasa. Sin los datos del caso o
+sin modelo entrenado, las pruebas que los necesitan se saltan con el motivo (así corre el CI en GitHub Actions,
+`.github/workflows/ci.yml`). Las de integración (`-m integracion`) necesitan Valkey y OPA del compose.
 
 ---
 
@@ -104,21 +107,23 @@ python -m blindaje.train        # ~30 s
 ### Paso D — Reglas duras (Seguridad + Cumplimiento)
 `blindaje/rules.py` ≡ `policies/blindaje.rego` (mismo contrato). Aplican siempre; gana la decisión más estricta.
 - `rechazar`: destino de otra entidad o comercio reportado por fraude confirmado.
-- `desafiar`: cuenta Yuma reportada (también recibe pagos legítimos), dispositivo y destino nuevos, cambio de clave y destino nuevo, varios logins fallidos.
+- `desafiar`: cuenta Yuma reportada (también recibe pagos legítimos), dispositivo y destino nuevos, cambio de clave y destino nuevo, varios logins fallidos, y red de mulas (`RED_MULA`: salida a un destino nuevo que en 24 h recibió de varios clientes que le enviaban por primera vez).
 - `retener`: cambio de SIM reciente + dispositivo nuevo + monto alto (posible SIM swap).
 
 Los umbrales viven en `policies/data.json` (confidencial, en `.gitignore`). Para presentar se usa `config/opa-data.example.json`.
-Hallazgo de validación: donde el modelo no marca, las reglas no encuentran fraude adicional. Quedan como red de seguridad ante modalidades nuevas o una falla del modelo.
+Hallazgo de validación: donde el modelo no marca, las reglas no encuentran fraude adicional. Quedan como red de seguridad ante modalidades nuevas o una falla del modelo. `train.py` guarda la precisión de cada regla en agosto (`precision_reglas_validacion` en `report.json`); la consola la usa para ordenar la cola. Una prueba de integración compara Python y OPA con 400 entradas aleatorias.
 
 ### Paso E — API de decisión (Backend)
 Run and Debug → **4. API de decisión**, o:
 ```powershell
 python -m blindaje.warm_state                 # estado hasta 2026-09-01 → data/state_snapshot.pkl
+$env:BLINDAJE_MODO_PRUEBAS="1"                # solo para repetir corridas del sandbox (habilita /v1/estado/recargar)
 uvicorn blindaje.api:app --host 127.0.0.1 --port 8000
 ```
 - Docs: http://127.0.0.1:8000/docs · Ejemplos: `requests.http` (extensión REST Client).
-- Respuesta: `decision`, `puntaje`, `razones` (hasta 3, en español), `reglas_activadas`, `mensaje_cliente`, `version_modelo`, `version_reglas`, `reglas_ok` y `latencia_ms`.
-- Cada decisión queda en la bitácora (`data/blindaje.db`) con variables, contribuciones SHAP y versiones, escrita en segundo plano.
+- Respuesta: `decision`, `nivel_modelo` (lo que decidía el modelo solo), `puntaje`, `razones` (hasta 3, en español), `reglas_activadas`, `mensaje_cliente`, `version_modelo`, `version_reglas`, `reglas_ok` y `latencia_ms`.
+- Cada decisión queda en la bitácora (`data/blindaje.db`) con `nivel_modelo`, variables, contribuciones SHAP y versiones, escrita en segundo plano. Una bitácora anterior se migra sola al arrancar.
+- `POST /v1/estado/recargar` solo existe con `BLINDAJE_MODO_PRUEBAS=1` (la configuración "4. API" de VS Code ya la trae); sin la bandera responde 404.
 - La API **nunca bloquea cuentas**.
 
 ### Paso F — Sandbox oficial (todo el equipo)
@@ -126,13 +131,13 @@ uvicorn blindaje.api:app --host 127.0.0.1 --port 8000
 python Caso_de_estudio_Yuma_Pay\04_Sandbox_API\mock_api.py      # :8080
 python -m blindaje.bridge --mostrar                             # sep–oct, ~30 min
 ```
-El puente reinicia el sandbox y recarga el estado de la API. Descarta sin decidir lo anterior al 1 de septiembre, envía los eventos de sesión y la lista restrictiva en orden de tiempo, califica cada operación y publica la decisión. El resultado queda en `models/sandbox_metrics.json`. Para una demo corta: `--limite 500`.
+El puente reinicia el sandbox y recarga el estado de la API. Descarta sin decidir lo anterior al 1 de septiembre, envía los eventos de sesión y la lista restrictiva en orden de tiempo, califica cada operación y publica la decisión. El resultado queda en `models/sandbox_metrics.json`. Para una demo corta: `--limite 500`, que escribe en `models/sandbox_metrics_demo.json` y no pisa la evaluación oficial (`--salida` elige otro archivo). La API debe estar en modo pruebas; si no, el puente se detiene con un aviso.
 
 ### Paso G — Consola de analistas (Producto/UX)
 ```powershell
 streamlit run console\app.py     # http://127.0.0.1:8501 (correr desde la raíz: lee .streamlit/config.toml)
 ```
-Cola de retenidas y rechazadas ordenada por monto en riesgo (probabilidad × monto; si una regla detuvo la operación cuenta al menos 50 %), con filtros por decisión, tipo, monto, origen (solo modelo / con reglas) y búsqueda por id, cliente o destino. Se revisa un caso marcando la casilla de su fila; **¿Por qué?** muestra la auditoría completa. **Legítima: liberar** / **Fraude confirmado** guardan la etiqueta y, si es fraude, agregan el destino a la lista restrictiva. Para **bloquear la cuenta** se marca la casilla y la confirmación del analista; queda en la misma etiqueta de fraude. Las operaciones `PRUEBA-*` y `DEMO-*` se ocultan salvo que se active **Incluir operaciones de prueba**. Pestañas de indicadores (motor actual frente a BLINDAJE PSA y medición del sandbox) y de auditoría de una decisión (contribuciones SHAP con nombres legibles). `.streamlit/config.toml` oculta el botón Deploy y apaga el envío de estadísticas de uso.
+Cola de retenidas y rechazadas ordenada por monto en riesgo (probabilidad × monto; si una regla detuvo la operación cuenta al menos la precisión de esa regla en validación), con la columna **Nivel del modelo**, filtros por decisión, tipo, monto, origen (modelo / reglas / modelo y reglas) y búsqueda por id, cliente o destino. La lógica vive en `blindaje/cola.py` y se prueba sin Streamlit. Se revisa un caso marcando la casilla de su fila; **¿Por qué?** muestra la auditoría completa. **Legítima: liberar** / **Fraude confirmado** guardan la etiqueta y, si es fraude, agregan el destino a la lista restrictiva. Para **bloquear la cuenta** se marca la casilla y la confirmación del analista; queda en la misma etiqueta de fraude. Las operaciones `PRUEBA-*` y `DEMO-*` se ocultan salvo que se active **Incluir operaciones de prueba**. Pestañas de indicadores (motor actual frente a BLINDAJE PSA y medición del sandbox) y de auditoría de una decisión (contribuciones SHAP con cada variable y su valor, p. ej. «destino nuevo para el cliente = no»). `.streamlit/config.toml` oculta el botón Deploy y apaga el envío de estadísticas de uso.
 
 ---
 
@@ -140,8 +145,17 @@ Cola de retenidas y rechazadas ordenada por monto en riesgo (probabilidad × mon
 
 ```powershell
 docker compose up -d
-docker compose run --rm opa test /policies -v    # PASS 6/6  (en Git Bash: anteponer MSYS_NO_PATHCONV=1)
+docker compose run --rm opa test /policies -v    # PASS 9/9  (en Git Bash: anteponer MSYS_NO_PATHCONV=1)
 ```
+
+**La aplicación en contenedores** (perfiles; requieren `models/` y `data/state_snapshot.pkl`). Los datos del caso, el modelo y el estado se montan desde el equipo y nunca entran a la imagen:
+
+```powershell
+docker compose --profile app up -d --build                                    # API :8000 y consola :8501
+$env:BLINDAJE_MODO_PRUEBAS="1"; docker compose --profile app --profile evaluacion up   # + sandbox y puente
+docker compose --profile app --profile carga run --rm locust                  # Locust en Linux
+```
+Si la API local ya ocupa :8000 o :8501, usar `$env:BLINDAJE_API_PORT="8010"` y `$env:BLINDAJE_CONSOLA_PORT="8511"`.
 
 | Servicio | Puerto | Se activa con |
 |---|---|---|
@@ -149,10 +163,10 @@ docker compose run --rm opa test /policies -v    # PASS 6/6  (en Git Bash: antep
 | OPA | 127.0.0.1:8181 | `BLINDAJE_RULES=opa` (si no responde en 50 ms decide el modelo y sale `reglas_ok=false`) |
 | PostgreSQL | 127.0.0.1:15432 (blindaje/blindaje) | `BLINDAJE_AUDIT=postgres` (15432 porque 5432/5433 suelen estar ocupados) |
 | Kafka | 127.0.0.1:29092 | `python -m blindaje.stream` + `python -m blindaje.bridge --kafka` (requiere Valkey) |
-| Prometheus | http://127.0.0.1:9090 | lee `/metrics` de la API |
-| Grafana | http://127.0.0.1:3000 (admin/admin) | carpeta **BLINDAJE PSA** → tablero **Operación** |
+| Prometheus | http://127.0.0.1:9090 | lee `/metrics` de cada API con la etiqueta `instancia`: `local` (:8000), `local-stack-completo` (:8001) y `contenedor` |
+| Grafana | http://127.0.0.1:3000 (admin/admin) | carpeta **BLINDAJE PSA** → tablero **Operación**; el selector **API** filtra por instancia |
 | Adminer (UI de PostgreSQL) | http://127.0.0.1:8088 | Sistema **PostgreSQL**, servidor `postgres`, usuario/clave/base `blindaje` |
-| Redis Insight (UI de Valkey) | http://127.0.0.1:5540 | Si no aparece la base: **Add Redis database** → host `valkey`, puerto `6379` |
+| Redis Insight (UI de Valkey) | http://127.0.0.1:5540 | `redisinsight-init` registra la conexión a `valkey:6379` al levantar el compose |
 | Kafka UI | http://127.0.0.1:8089 | Clúster `blindaje` precargado: tópicos `session-events` y `lista-restrictiva` |
 
 > Valkey (6379), PostgreSQL (15432) y Kafka (29092) no son páginas web: el navegador muestra error aunque estén arriba. Para verlos se usan las tres interfaces de arriba o `python probar_casos.py --infra`.
@@ -182,7 +196,7 @@ Medido por el **sandbox oficial** (`models/sandbox_metrics.json`, 41.575 operaci
 | Por modalidad (detectado) | toma de cuenta 58,6 · SIM swap 86,0 · ingeniería social 12,7 · QR 30,0 · mula 86,1 | 100 · 100 · 98,7 · 100 · 100 |
 
 **Carga** (`python -m loadtest.carga_abierta --tps 150 --segundos 60`, un solo proceso, estado en memoria): 150,0 TPS sostenidos, 0 fallas, p50 3 ms, p99 39 ms, ninguna sobre 300 ms. Al doble del pico (≈286 TPS): 0 fallas y p99 de 282 ms. En lazo cerrado la API rinde ~550 operaciones/s.
-> En Windows, Locust (gevent) y los clientes asyncio con cientos de conexiones se saturan antes que la API y miden su propia cola. Por eso la evidencia se toma con `carga_abierta.py`. Locust sigue disponible para Linux o Docker.
+> En Windows, Locust (gevent) y los clientes asyncio con cientos de conexiones se saturan antes que la API y miden su propia cola. Por eso la evidencia local se toma con `carga_abierta.py`. En Linux, Locust corre en un contenedor contra la API del perfil `app`: `docker compose --profile app --profile carga run --rm locust` (resultados en `data/locust_linux_*.csv`).
 
 **Lectura honesta para el jurado:**
 - Los datos del caso son sintéticos y sus modalidades son muy separables. El PR-AUC de validación es 0,98, así que con datos reales los números serán más bajos.
@@ -236,6 +250,8 @@ Medido por el **sandbox oficial** (`models/sandbox_metrics.json`, 41.575 operaci
 | `ports are not available ... 5432` | Hay un Postgres local; el compose usa 15432. |
 | `opa test` no encuentra `/policies` en Git Bash | `MSYS_NO_PATHCONV=1 docker compose run --rm opa test /policies -v` |
 | `rules_ok=false` / `reglas_ok=false` | OPA apagado con `BLINDAJE_RULES=opa`, o falta `policies/data.json`. |
+| `POST /v1/estado/recargar` → 404, o el puente dice "La API no está en modo pruebas" | Levantar la API con `BLINDAJE_MODO_PRUEBAS=1`. |
+| Redis Insight sin la base de Valkey | `docker compose up redisinsight-init` la registra. |
 | Consola vacía | La API debe haber decidido algo (correr el puente) y usar la misma bitácora. |
 
 ---
