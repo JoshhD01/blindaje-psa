@@ -5,17 +5,10 @@ solo si destino_nuevo = 1). Nunca se mencionan umbrales ni reglas internas.
 """
 from __future__ import annotations
 
-import math
-
 from blindaje.model import MODEL_FEATURES
 from blindaje.rules import RULE_TEXT
-
-_IDX = {f: i for i, f in enumerate(MODEL_FEATURES)}
-
-
-def _days(v):
-    return int(round(math.expm1(v)))
-
+from blindaje.variables import dias_desde_log as _days
+from blindaje.variables import fmt_minutos as _fmt_min
 
 # variable -> (¿es señal de riesgo con este valor?, texto)
 TEMPLATES = {
@@ -51,14 +44,6 @@ TEMPLATES = {
     "dest_en_lista": (lambda v: v == 1, lambda v: RULE_TEXT["LISTA_RESTRICTIVA"]),
     "anomalia_iforest": (lambda v: v >= 0.55, lambda v: "comportamiento inusual frente al conjunto de clientes"),
 }
-
-
-def _fmt_min(m: float) -> str:
-    if m < 60:
-        return f"{int(m)} minutos"
-    if m < 2880:
-        return f"{m / 60:.0f} horas"
-    return f"{m / 1440:.0f} días"
 
 
 def explain(contrib, xa, reglas: list[str], top: int = 3) -> list[str]:

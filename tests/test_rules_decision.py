@@ -74,3 +74,69 @@ def test_gana_la_mas_estricta(modelo, acciones, esperada):
 def test_nunca_bloquea_cuentas():
     assert "bloquear_cuenta" not in DECISIONES
     assert set(DECISIONES) == {"aprobar", "desafiar", "retener", "rechazar"}
+
+
+# ───────────── RED_MULA (D1-06) ─────────────
+
+def test_red_mula_desafia_destino_nuevo_con_muchas_victimas():
+    t = txn(destino_nuevo=1, monto_cop=90_000)
+    acc = evaluate_rules(t, x(dest_victimas_nuevas_24h=CFG["red_victimas_min"]), CFG)
+    assert ("RED_MULA", "desafiar") in ids(acc)
+
+
+@pytest.mark.parametrize("caso", [
+    dict(t={"destino_nuevo": 0}, victimas=9),                                          # destino ya conocido
+    dict(t={"destino_nuevo": 1}, victimas=2),                                          # bajo el umbral
+    dict(t={"destino_nuevo": 1, "tipo_operacion": "pago_servicios"}, victimas=9),      # no es salida
+])
+def test_red_mula_no_aplica(caso):
+    acc = evaluate_rules(txn(**caso["t"]), x(dest_victimas_nuevas_24h=caso["victimas"]), CFG)
+    assert "RED_MULA" not in {a["id"] for a in acc}
+
+
+def test_red_mula_se_apaga_sin_umbral():
+    cfg = {k: v for k, v in CFG.items() if k != "red_victimas_min"}
+    assert evaluate_rules(txn(destino_nuevo=1), x(dest_victimas_nuevas_24h=50), cfg) == []
+
+
+def test_toda_regla_tiene_texto_para_el_cliente():
+    from blindaje.rules import RULE_TEXT
+
+    disparadas = set()
+    for kw, fx in [({}, {"dest_en_lista": 1}), ({"cambio_sim_48h": 1, "dispositivo_nuevo": 1, "monto_cop": 10**7}, {}),
+                   ({"dispositivo_nuevo": 1, "destino_nuevo": 1, "monto_cop": 10**7}, {}),
+                   ({"cambio_clave_24h": 1, "destino_nuevo": 1, "monto_cop": 10**7}, {}),
+                   ({}, {"fallidos_1h": 99}), ({"destino_nuevo": 1}, {"dest_victimas_nuevas_24h": 99})]:
+        disparadas |= {a["id"] for a in evaluate_rules(txn(**kw), x(**fx), CFG)}
+    assert disparadas == set(RULE_TEXT)
+
+
+# ───────────── Paridad Python ↔ OPA (integración) ─────────────
+
+@pytest.mark.integracion
+def test_python_y_opa_deciden_igual():
+    """blindaje/rules.py y policies/blindaje.rego deben dar las mismas acciones para cualquier entrada."""
+    import httpx
+
+    from blindaje import config
+    from blindaje.rules import USED_FEATURES
+
+    try:
+        httpx.get(config.OPA_URL.split("/v1/")[0] + "/health", timeout=0.5).raise_for_status()
+    except httpx.HTTPError:
+        pytest.skip("OPA no responde en 127.0.0.1:8181 (docker compose up -d opa)")
+    rng = np.random.default_rng(11)
+    tipos_op = ["transferencia_inmediata", "pago_qr", "retiro_cajero", "pago_servicios", "recarga_celular"]
+    tipos_dest = ["otra_entidad", "cuenta_yuma", "comercio", "servicio"]
+    with httpx.Client(timeout=2) as c:
+        for _ in range(400):
+            t = txn(tipo_operacion=str(rng.choice(tipos_op)), tipo_destino=str(rng.choice(tipos_dest)),
+                    monto_cop=int(rng.choice([50_000, 199_999, 200_000, 300_000, 5_000_000])),
+                    destino_nuevo=int(rng.integers(2)), dispositivo_nuevo=int(rng.integers(2)),
+                    cambio_clave_24h=int(rng.integers(2)), cambio_sim_48h=int(rng.integers(2)))
+            fx = x(dest_en_lista=int(rng.integers(2)), fallidos_1h=int(rng.integers(5)),
+                   min_desde_cambio_sim=float(rng.choice([10, 2880, 2881, 43200])),
+                   dest_victimas_nuevas_24h=int(rng.integers(5)))
+            f_in = {k: float(fx[FEATURE_INDEX[k]]) for k in USED_FEATURES}
+            opa = c.post(config.OPA_URL, json={"input": {"txn": t, "f": f_in}}).json()["result"]["acciones"]
+            assert ids(opa) == ids(evaluate_rules(t, fx, CFG)), (t, f_in)

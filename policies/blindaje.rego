@@ -1,5 +1,5 @@
 # Reglas duras de BLINDAJE PSA. Equivalentes a blindaje/rules.py (evaluate_rules).
-# Entrada: {"txn": {...}, "f": {"dest_en_lista", "min_desde_cambio_sim", "fallidos_1h"}}
+# Entrada: {"txn": {...}, "f": {"dest_en_lista", "min_desde_cambio_sim", "fallidos_1h", "dest_victimas_nuevas_24h"}}
 # Umbrales: data.blindaje_cfg (policies/data.json, confidencial; ejemplo en config/opa-data.example.json)
 # Para agregar una regla: escribirla aquí y en rules.py, su prueba en blindaje_test.rego y en
 # tests/test_rules_decision.py, y su texto en RULE_TEXT (blindaje/rules.py).
@@ -51,6 +51,12 @@ acciones contains {"id": "CLAVE_Y_DESTINO_NUEVO", "accion": "desafiar"} if {
 acciones contains {"id": "INTENTOS_FALLIDOS", "accion": "desafiar"} if {
 	salida
 	input.f.fallidos_1h >= cfg.fallidos_1h_min
+}
+
+acciones contains {"id": "RED_MULA", "accion": "desafiar"} if {
+	salida
+	input.txn.destino_nuevo == 1
+	input.f.dest_victimas_nuevas_24h >= cfg.red_victimas_min
 }
 
 decision := {"acciones": acciones, "version": cfg.version}

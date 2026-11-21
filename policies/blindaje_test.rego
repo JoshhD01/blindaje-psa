@@ -8,7 +8,7 @@ base := {
 	"destino_nuevo": 0, "dispositivo_nuevo": 0, "cambio_clave_24h": 0, "cambio_sim_48h": 0,
 }
 
-f0 := {"dest_en_lista": 0, "min_desde_cambio_sim": 43200, "fallidos_1h": 0}
+f0 := {"dest_en_lista": 0, "min_desde_cambio_sim": 43200, "fallidos_1h": 0, "dest_victimas_nuevas_24h": 0}
 
 test_operacion_normal_sin_reglas if {
 	count(blindaje.decision.acciones) == 0 with input as {"txn": base, "f": f0}
@@ -45,5 +45,23 @@ test_pago_servicios_sin_reglas if {
 			"dispositivo_nuevo": 1, "destino_nuevo": 1, "cambio_sim_48h": 1, "monto_cop": 5000000,
 		}),
 		"f": object.union(f0, {"fallidos_1h": 9}),
+	}
+}
+
+test_red_mula_desafia if {
+	{"id": "RED_MULA", "accion": "desafiar"} in blindaje.decision.acciones with input as {
+		"txn": object.union(base, {"destino_nuevo": 1}), "f": object.union(f0, {"dest_victimas_nuevas_24h": 7}),
+	}
+}
+
+test_red_mula_no_aplica_a_destino_conocido if {
+	count(blindaje.decision.acciones) == 0 with input as {
+		"txn": base, "f": object.union(f0, {"dest_victimas_nuevas_24h": 7}),
+	}
+}
+
+test_red_mula_bajo_el_umbral if {
+	count(blindaje.decision.acciones) == 0 with input as {
+		"txn": object.union(base, {"destino_nuevo": 1}), "f": object.union(f0, {"dest_victimas_nuevas_24h": 2}),
 	}
 }

@@ -17,7 +17,7 @@ import httpx
 from blindaje import config
 from blindaje.features import FEATURE_INDEX
 
-USED_FEATURES = ["dest_en_lista", "min_desde_cambio_sim", "fallidos_1h"]
+USED_FEATURES = ["dest_en_lista", "min_desde_cambio_sim", "fallidos_1h", "dest_victimas_nuevas_24h"]
 
 RULE_TEXT = {
     "LISTA_RESTRICTIVA": "la cuenta destino fue reportada por fraude confirmado",
@@ -25,6 +25,7 @@ RULE_TEXT = {
     "DISPOSITIVO_Y_DESTINO_NUEVOS": "dispositivo recién registrado enviando a un destino nuevo",
     "CLAVE_Y_DESTINO_NUEVO": "cambio de clave reciente y envío a un destino nuevo",
     "INTENTOS_FALLIDOS": "varios intentos de ingreso fallidos en la última hora",
+    "RED_MULA": "el destino recibe en 24 h de varios clientes que le envían por primera vez (posible cuenta mula)",
 }
 
 
@@ -61,6 +62,11 @@ def evaluate_rules(txn: dict, x, cfg: dict) -> list[dict]:
         acciones.append({"id": "CLAVE_Y_DESTINO_NUEVO", "accion": "desafiar"})
     if salida and f("fallidos_1h") >= cfg["fallidos_1h_min"]:
         acciones.append({"id": "INTENTOS_FALLIDOS", "accion": "desafiar"})
+    # Red de mulas (D1-06): el modelo no la detecta si el monto es chico y no hay otras señales. Opcional: sin
+    # `red_victimas_min` en los umbrales la regla no aplica (igual que en Rego, donde queda indefinida).
+    red_min = cfg.get("red_victimas_min")
+    if salida and red_min is not None and txn["destino_nuevo"] == 1 and f("dest_victimas_nuevas_24h") >= red_min:
+        acciones.append({"id": "RED_MULA", "accion": "desafiar"})
     return acciones
 
 

@@ -1,13 +1,22 @@
 {
   "blindaje_cfg": {
     "_nota": "Valores FICTICIOS de ejemplo para presentar. Los umbrales reales van en policies/data.json (no se sube a Git).",
-    "version": "ejemplo-1",
-    "salidas": ["transferencia_inmediata", "retiro_corresponsal", "retiro_cajero", "pago_qr"],
-    "lista_rechazar_tipos_destino": ["otra_entidad", "comercio"],
+    "version": "ejemplo-2",
+    "salidas": [
+      "transferencia_inmediata",
+      "retiro_corresponsal",
+      "retiro_cajero",
+      "pago_qr"
+    ],
+    "lista_rechazar_tipos_destino": [
+      "otra_entidad",
+      "comercio"
+    ],
     "sim_monto_min": 300000,
     "sim_ventana_min": 2880,
     "dispositivo_destino_monto_min": 200000,
     "clave_destino_monto_min": 200000,
-    "fallidos_1h_min": 3
+    "fallidos_1h_min": 3,
+    "red_victimas_min": 3
   }
 }

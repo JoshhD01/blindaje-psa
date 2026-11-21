@@ -33,7 +33,7 @@ from blindaje.decision import combine
 from blindaje.fairness import audit
 from blindaje.model import MODEL_FEATURES, add_anomaly
 from blindaje.replay import build_features
-from blindaje.rules import evaluate_rules, load_rule_data
+from blindaje.rules import RULE_TEXT, evaluate_rules, load_rule_data
 
 XGB_PARAMS = {
     "objective": "binary:logistic", "eval_metric": "aucpr", "eta": 0.05, "max_depth": 5,
@@ -58,6 +58,22 @@ def pick_thresholds(raw: np.ndarray, y: np.ndarray, target_precision: float, bud
         i_des -= 1
     t_des = float(s[i_des])
     return {"retener": t_ret, "desafiar": min(t_des, t_ret)}
+
+
+def precision_reglas(acciones_por_op: list[list[dict]], y: np.ndarray, mask: np.ndarray) -> dict:
+    """Precisión de cada regla dura en `mask` (validación), suavizada: (fraudes + 1) / (disparos + 2).
+
+    La consola la usa como probabilidad mínima para ordenar los casos que detuvo una regla aunque el modelo
+    diera poca probabilidad (D1-05). El suavizado evita 0 % o 100 % con pocos disparos: una regla que no
+    disparó en validación queda en 50 % (sin evidencia).
+    """
+    out = {}
+    for regla in RULE_TEXT:
+        disparo = np.fromiter((any(a["id"] == regla for a in acc) for acc in acciones_por_op), bool,
+                              count=len(acciones_por_op)) & mask
+        n, k = int(disparo.sum()), int(y[disparo].sum())
+        out[regla] = {"disparos": n, "fraudes": k, "precision_suavizada": round((k + 1) / (n + 2), 3)}
+    return out
 
 
 def decide_batch(raw, rules_out) -> pd.Series:
@@ -186,6 +202,7 @@ def main(argv=None):
         "blindaje_prueba_solo_modelo": evaluate(sub_te, model_only_te, raw[m_te]),
         "blindaje_validacion": evaluate(sub_va, decision[m_va].reset_index(drop=True), raw[m_va]),
         "equidad_prueba": audit(sub_te, decision[m_te].reset_index(drop=True), data.clientes),
+        "precision_reglas_validacion": precision_reglas(rules_all, y, m_va),
         "importancia_variables": {k: round(v, 2) for k, v in sorted(
             booster.get_score(importance_type="gain").items(), key=lambda kv: -kv[1])[:15]},
     }
