@@ -132,7 +132,7 @@ def recargar():
         # Igual que una ruta inexistente: fuera del modo pruebas el endpoint no existe.
         raise HTTPException(status_code=404, detail="Not Found")
     ok = engine.reload_snapshot()
-    return {"recargado": ok, "nota": None if ok else "solo disponible con estado en memoria y snapshot"}
+    return {"recargado": ok, "nota": None if ok else "no existe el snapshot: corre python -m blindaje.warm_state"}
 
 
 @app.get("/v1/salud")

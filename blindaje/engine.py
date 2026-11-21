@@ -29,6 +29,7 @@ class BlindajeEngine:
         self.rules = rules or RuleEngine()
         self.store = store or make_store(self.apertura)
         if isinstance(self.store, MemoryStore) and snapshot and Path(snapshot).exists():
+            # En memoria el estado arranca del snapshot; Valkey ya lo tiene (warm_state lo copió).
             self.store.load(Path(snapshot))
         self.audit = audit
         if audit is not None and hasattr(audit, "contrib_fn"):
@@ -71,12 +72,10 @@ class BlindajeEngine:
         return out
 
     def reload_snapshot(self, snapshot: Path = SNAPSHOT) -> bool:
-        """Vuelve al estado del snapshot (para repetir corridas contra el sandbox). Solo en memoria."""
-        if not isinstance(self.store, MemoryStore) or not Path(snapshot).exists():
+        """Vuelve al estado del snapshot (para repetir corridas contra el sandbox), en memoria o en Valkey."""
+        if not Path(snapshot).exists():
             return False
-        fresh = MemoryStore(self.apertura)
-        fresh.load(Path(snapshot))
-        self.store = fresh
+        self.store.reload(Path(snapshot))
         return True
 
     def event(self, ev: dict) -> None:

@@ -30,9 +30,7 @@ def main(argv=None):
     if config.STATE_BACKEND == "valkey":
         from blindaje.state import ValkeyStore
 
-        vs = ValkeyStore(data.apertura)
-        vs.r.flushdb()
-        vs.bulk_load(store)
+        ValkeyStore(data.apertura).replace_with(store)
         print(f"Copiado a Valkey ({config.VALKEY_URL})")
 
 

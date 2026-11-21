@@ -2,7 +2,8 @@
 
 - MemoryStore: por defecto, sin dependencias. Se puede guardar y cargar como snapshot.
 - ValkeyStore: opcional (BLINDAJE_STATE=valkey). Lee todo lo que necesita una operación en una sola
-  ida y vuelta (pipeline) y guarda cada estado como JSON con vencimiento.
+  ida y vuelta (pipeline) y guarda cada estado como JSON con vencimiento. Las escrituras son atómicas
+  (WATCH/MULTI/EXEC con reintentos): dos procesos que actualizan el mismo cliente no se pisan.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from blindaje import config
 from blindaje.features import apply_event, apply_txn, dest_is_account, new_client, new_dest
 
 TTL_S = 8 * 86_400
+REINTENTOS = 50
 
 
 class MemoryStore:
@@ -58,7 +60,12 @@ class MemoryStore:
         # Solo se cargan snapshots generados localmente por warm_state.py
         with open(path, "rb") as f:
             d = pickle.load(f)  # noqa: S301
-        self.clients, self.dests, self.lista = d["clients"], d["dests"], d["lista"]
+        with self.lock:
+            self.clients, self.dests, self.lista = d["clients"], d["dests"], d["lista"]
+
+    def reload(self, path: Path) -> None:
+        """Vuelve al estado del snapshot (descarta todo lo aplicado después)."""
+        self.load(path)
 
 
 class ValkeyStore:
@@ -82,35 +89,71 @@ class ValkeyStore:
         c, d, en = p.execute()
         return self._load(c), self._load(d), bool(en)
 
+    def _actualizar(self, claves: list[str], aplicar) -> None:
+        """Lee `claves`, calcula los estados nuevos con aplicar({clave: estado | None}) y los escribe todo o
+        nada. Si otro proceso cambia una de las claves entre la lectura y la escritura, EXEC falla
+        (WatchError) y se repite con los datos frescos: no se pierde ninguna actualización."""
+        from valkey.exceptions import WatchError
+
+        for _ in range(REINTENTOS):
+            with self.r.pipeline(transaction=True) as p:
+                try:
+                    p.watch(*claves)
+                    actuales = dict(zip(claves, (self._load(v) for v in p.mget(claves)), strict=True))
+                    nuevos = aplicar(actuales)
+                    p.multi()
+                    for k, v in nuevos.items():
+                        p.set(k, json.dumps(v), ex=TTL_S)
+                    p.execute()
+                    return
+                except WatchError:
+                    continue
+        raise RuntimeError(f"no se pudo actualizar {claves} tras {REINTENTOS} intentos (contención alta)")
+
     def update_txn(self, txn: dict, ts: int) -> None:
         orig, dest = txn["id_cliente"], str(txn["id_destino"])
-        is_acc = dest_is_account(dest, self.apertura)
-        p = self.r.pipeline(transaction=False)
-        p.get(f"c:{orig}")
-        p.get(f"d:{dest}")
-        p.get(f"c:{dest}")
-        c, d, dc = p.execute()
-        cst, dst = self._load(c) or new_client(), self._load(d) or new_dest()
-        dcst = (self._load(dc) or new_client()) if is_acc else None
-        apply_txn(txn, ts, cst, dst, dcst)
-        p = self.r.pipeline(transaction=False)
-        p.set(f"c:{orig}", json.dumps(cst), ex=TTL_S)
-        p.set(f"d:{dest}", json.dumps(dst), ex=TTL_S)
-        if dcst is not None:
-            p.set(f"c:{dest}", json.dumps(dcst), ex=TTL_S)
-        p.execute()
+        k_cli, k_dst, k_dcli = f"c:{orig}", f"d:{dest}", f"c:{dest}"
+        es_cuenta = dest_is_account(dest, self.apertura)
+        propia = k_dcli == k_cli          # transferencia a la propia cuenta: un solo documento
+        claves = [k_cli, k_dst] + ([k_dcli] if es_cuenta and not propia else [])
+
+        def aplicar(est):
+            cst, dst = est[k_cli] or new_client(), est[k_dst] or new_dest()
+            dcst = (cst if propia else est[k_dcli] or new_client()) if es_cuenta else None
+            apply_txn(txn, ts, cst, dst, dcst)
+            out = {k_cli: cst, k_dst: dst}
+            if dcst is not None and not propia:
+                out[k_dcli] = dcst
+            return out
+
+        self._actualizar(claves, aplicar)
 
     def update_event(self, ev: dict, ts: int) -> None:
         key = f"c:{ev['id_cliente']}"
-        cst = self._load(self.r.get(key)) or new_client()
-        apply_event(ev, ts, cst)
-        self.r.set(key, json.dumps(cst), ex=TTL_S)
+
+        def aplicar(est):
+            cst = est[key] or new_client()
+            apply_event(ev, ts, cst)
+            return {key: cst}
+
+        self._actualizar([key], aplicar)
 
     def add_lista(self, dest: str) -> None:
         self.r.sadd("lista", dest)
 
+    def replace_with(self, mem: MemoryStore) -> None:
+        """Reemplaza todo el estado de esta base de Valkey por el de un MemoryStore."""
+        self.r.flushdb()
+        self.bulk_load(mem)
+
+    def reload(self, path: Path) -> None:
+        """Vuelve al estado del snapshot de warm_state (D1-12: también con Valkey, no solo en memoria)."""
+        mem = MemoryStore(self.apertura)
+        mem.load(path)
+        self.replace_with(mem)
+
     def bulk_load(self, mem: MemoryStore) -> None:
-        """Copia un MemoryStore completo a Valkey (usado por warm_state)."""
+        """Copia un MemoryStore completo a Valkey."""
         p = self.r.pipeline(transaction=False)
         for i, (k, v) in enumerate(mem.clients.items()):
             p.set(f"c:{k}", json.dumps(v), ex=TTL_S)
