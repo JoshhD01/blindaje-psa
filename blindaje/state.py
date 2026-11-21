@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import pickle
+import random
 import threading
+import time
 from pathlib import Path
 
 from blindaje import config
@@ -17,6 +19,7 @@ from blindaje.features import apply_event, apply_txn, dest_is_account, new_clien
 
 TTL_S = 8 * 86_400
 REINTENTOS = 50
+ESPERA_MAX_S = 0.02     # tope de la espera aleatoria entre reintentos (backoff exponencial con jitter)
 
 
 class MemoryStore:
@@ -92,10 +95,13 @@ class ValkeyStore:
     def _actualizar(self, claves: list[str], aplicar) -> None:
         """Lee `claves`, calcula los estados nuevos con aplicar({clave: estado | None}) y los escribe todo o
         nada. Si otro proceso cambia una de las claves entre la lectura y la escritura, EXEC falla
-        (WatchError) y se repite con los datos frescos: no se pierde ninguna actualización."""
+        (WatchError) y se repite con los datos frescos: no se pierde ninguna actualización. Entre reintentos
+        se espera un tiempo aleatorio creciente para que los procesos en conflicto no vuelvan a chocar."""
         from valkey.exceptions import WatchError
 
-        for _ in range(REINTENTOS):
+        for intento in range(REINTENTOS):
+            if intento:
+                time.sleep(random.uniform(0, min(ESPERA_MAX_S, 0.0005 * 2**intento)))
             with self.r.pipeline(transaction=True) as p:
                 try:
                     p.watch(*claves)
