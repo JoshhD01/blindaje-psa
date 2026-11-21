@@ -4,5 +4,12 @@ global:
 scrape_configs:
   - job_name: blindaje-api
     static_configs:
-      # La API corre en el equipo anfitrión (VS Code / uvicorn), no en un contenedor
+      # API en el equipo (VS Code / uvicorn). La etiqueta "instancia" separa las series en Grafana (D1-13).
       - targets: ["host.docker.internal:8000"]
+        labels: {instancia: "local"}
+      # Segunda API local con el stack completo (Valkey + OPA + Postgres), si está corriendo
+      - targets: ["host.docker.internal:8001"]
+        labels: {instancia: "local-stack-completo"}
+      # API del perfil app de docker compose (D1-11), si está corriendo
+      - targets: ["api:8000"]
+        labels: {instancia: "contenedor"}

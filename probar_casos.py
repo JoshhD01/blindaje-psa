@@ -27,7 +27,8 @@ from dataclasses import dataclass, field
 
 import httpx
 
-ORDEN = {"aprobar": 0, "desafiar": 1, "retener": 2, "rechazar": 3}
+from blindaje.decision import ORDEN
+
 FECHA = "2026-09-02"            # el estado precargado llega hasta el 1 de septiembre
 RUN = time.strftime("%H%M%S")    # ids únicos por corrida (la bitácora usa id_transaccion como llave)
 
@@ -71,7 +72,6 @@ class Caso:
     eventos: list[dict] = field(default_factory=list)   # se envían antes (POST /v1/eventos)
     lista: list[str] = field(default_factory=list)      # destinos a reportar antes (POST /v1/lista)
     previas: list[dict] = field(default_factory=list)   # operaciones que preparan el escenario
-    brecha: str = ""                                    # límite conocido: se reporta, no cuenta como falla
 
 
 AL_MENOS_DESAFIAR = {"desafiar", "retener", "rechazar"}
@@ -174,12 +174,11 @@ def casos() -> list[Caso]:
                                "C02872", "cuenta_yuma", dev, destino_nuevo=1)
                            for i, (cli, dev) in enumerate(remitentes)]))
     c.append(Caso("modalidad", "mula_solo_red",
-                  "8.º remitente envía un monto chico (4 % del saldo) al destino que ya recibió de 7 en 1 h",
+                  "8.º remitente envía un monto chico (4 % del saldo) al destino que ya recibió de 7 en 1 h: "
+                  "sin señales de monto ni de dispositivo, la detiene la regla de red (D1-06)",
                   txn("C00935", "18:05:00", "transferencia_inmediata", 90000, 2500000, "EXT-PRUEBA-MULA",
                       "otra_entidad", "DA8C38CD", destino_nuevo=1, antiguedad=1373),
-                  AL_MENOS_DESAFIAR,
-                  brecha="sin señales de monto ni de dispositivo, la red de remitentes sola no alcanza para "
-                         "desafiar; candidato a regla de red (Fase 4, Apache AGE) — ver deudas.md"))
+                  AL_MENOS_DESAFIAR, {"RED_MULA"}))
 
     return c
 
@@ -265,11 +264,15 @@ def pruebas_infra() -> list[tuple[str, bool, str]]:
         return True, f"broker {list(md.brokers.values())[0]} · {len(md.topics)} tópicos"
 
     def prometheus():
+        # Una etiqueta `instancia` por API (D1-13). Basta con que la API local esté arriba; las demás son
+        # opcionales (stack completo en :8001 y perfil app de docker compose).
         t = h.get("http://127.0.0.1:9090/api/v1/targets").json()["data"]["activeTargets"]
-        salud = {x["scrapeUrl"]: x["health"] for x in t}
-        q = h.get("http://127.0.0.1:9090/api/v1/query", params={"query": "sum(blindaje_decisiones_total)"}).json()
-        val = q["data"]["result"][0]["value"][1] if q["data"]["result"] else "0"
-        return all(v == "up" for v in salud.values()), f"{salud} · decisiones vistas: {val}"
+        salud = {x["labels"].get("instancia", x["scrapeUrl"]): x["health"] for x in t}
+        q = h.get("http://127.0.0.1:9090/api/v1/query",
+                  params={"query": "sum by (instancia) (blindaje_decisiones_total)"}).json()["data"]["result"]
+        vistas = {r["metric"].get("instancia", "?"): int(float(r["value"][1])) for r in q}
+        return salud.get("local") == "up", " · ".join(f"{k}: {v} ({vistas.get(k, 0)} decisiones)"
+                                                       for k, v in sorted(salud.items()))
 
     def grafana():
         ok = h.get("http://127.0.0.1:3000/api/health").json().get("database") == "ok"
@@ -334,7 +337,7 @@ def main() -> int:
             rec = r.json()
             print(f"Estado reiniciado: {rec['recargado']}" + (f" ({rec['nota']})" if rec.get("nota") else ""))
 
-    fallas = brechas = 0
+    fallas = 0
     latencias: list[float] = []
 
     print(f"\n━━ Casos de decisión · {a.api} ━━")
@@ -364,13 +367,8 @@ def main() -> int:
             problemas.append("reglas_ok=false (motor de reglas no respondió)")
         if not 1 <= len(out["razones"]) <= 3:
             problemas.append("razones fuera de 1..3")
-        if problemas and caso.brecha:
-            brechas += 1
-            marca = "◌"
-            problemas.append(f"brecha conocida: {caso.brecha}")
-        else:
-            fallas += bool(problemas)
-            marca = "✘" if problemas else "✔"
+        fallas += bool(problemas)
+        marca = "✘" if problemas else "✔"
         reglas = ",".join(out["reglas_activadas"]) or "—"
         print(f"  {marca} {caso.grupo:<9} {caso.nombre:<32} {out['decision'].upper():<9} "
               f"p={out['puntaje']:.3f}  {out['latencia_ms']:6.1f} ms  reglas: {reglas}")
@@ -398,8 +396,7 @@ def main() -> int:
     if latencias:
         latencias.sort()
         print(f"\nLatencia de los casos: p50 {latencias[len(latencias) // 2]:.1f} ms · máx {latencias[-1]:.1f} ms")
-    extra = f" · {brechas} brecha(s) conocida(s) (◌)" if brechas else ""
-    print(("TODO OK" if not fallas else f"{fallas} FALLA(S)") + extra)
+    print("TODO OK" if not fallas else f"{fallas} FALLA(S)")
     return 1 if fallas else 0
 
 

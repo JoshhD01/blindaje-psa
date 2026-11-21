@@ -1,9 +1,14 @@
 # Infraestructura OPCIONAL de BLINDAJE PSA. El núcleo corre sin Docker (estado en memoria + SQLite).
-#   docker compose up -d                      # todo
+#   docker compose up -d                      # infraestructura (Valkey, OPA, Postgres, Kafka, Prometheus, Grafana, UIs)
 #   docker compose up -d valkey opa           # solo algunos
 #   docker compose run --rm opa test /policies -v
-#   docker compose up -d adminer redisinsight kafka-ui   # interfaces web: :8088 Postgres · :5540 Valkey · :8089 Kafka
-# Puertos solo en 127.0.0.1 (no se exponen a la red).
+#   Interfaces web: :8088 Adminer (Postgres) · :5540 Redis Insight (Valkey) · :8089 Kafka UI
+#
+# La aplicación también corre en contenedores (perfiles; requieren models/ y data/state_snapshot.pkl):
+#   docker compose --profile app up -d --build                                  # API :8000 y consola :8501
+#   BLINDAJE_MODO_PRUEBAS=1 docker compose --profile app --profile evaluacion up # + sandbox y puente (sep–oct)
+#   docker compose --profile app --profile carga run --rm locust                # Locust en Linux (150 TPS)
+# Puertos solo en 127.0.0.1 (no se exponen a la red). BLINDAJE_API_PORT / BLINDAJE_CONSOLA_PORT los cambian.
 name: blindaje-psa
 
 services:
@@ -83,9 +88,21 @@ services:
     ports: ["127.0.0.1:5540:5540"]
     environment:
       RI_ACCEPT_TERMS_AND_CONDITIONS: "true"
-    # La conexión se guarda en el volumen. Si sale vacío: "Add Redis database" → host valkey, puerto 6379
     volumes: ["redisinsight-data:/data"]
     depends_on: [valkey]
+
+  redisinsight-init:                 # registra la conexión a Valkey en Redis Insight si no existe (D1-14)
+    image: curlimages/curl:8.11.1
+    depends_on: [redisinsight]
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        URL=http://redisinsight:5540/api/databases
+        for i in $$(seq 1 60); do curl -sf $$URL -o /tmp/dbs && break; sleep 2; done
+        if grep -q '"host":"valkey"' /tmp/dbs; then echo "conexión a valkey ya registrada"; exit 0; fi
+        curl -sf -X POST -H 'Content-Type: application/json' \
+          -d '{"name":"blindaje-valkey","host":"valkey","port":6379}' $$URL >/dev/null && echo "conexión a valkey registrada"
 
   kafka-ui:                          # Kafka → http://127.0.0.1:8089 (clúster precargado)
     image: kafbat/kafka-ui:v1.0.0
@@ -95,5 +112,76 @@ services:
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
     depends_on: [kafka]
 
+  # ── Aplicación en contenedores (D1-11) ──
+  # Datos del caso (NDA), modelo y snapshot se montan desde el equipo; nunca entran a la imagen.
+  # La bitácora SQLite vive en el volumen app-data (sistema de archivos Linux, seguro para WAL).
+  api:
+    profiles: [app]
+    build: .
+    image: blindaje-psa:local
+    ports: ["127.0.0.1:${BLINDAJE_API_PORT:-8000}:8000"]
+    environment: &entorno-app
+      BLINDAJE_STATE: ${BLINDAJE_STATE:-memory}
+      BLINDAJE_RULES: ${BLINDAJE_RULES:-python}
+      BLINDAJE_AUDIT: ${BLINDAJE_AUDIT:-sqlite}
+      BLINDAJE_MODO_PRUEBAS: ${BLINDAJE_MODO_PRUEBAS:-0}
+      BLINDAJE_SQLITE: /app/data/blindaje.db
+      VALKEY_URL: redis://valkey:6379/0
+      OPA_URL: http://opa:8181/v1/data/blindaje/decision
+      DATABASE_URL: postgresql://blindaje:blindaje@postgres:5432/blindaje
+      KAFKA_BOOTSTRAP: kafka:9092
+      BLINDAJE_API_URL: http://api:8000
+    volumes: &montajes-app
+      - ./Caso_de_estudio_Yuma_Pay:/app/Caso_de_estudio_Yuma_Pay:ro
+      - ./models:/app/models:ro
+      - ./policies/data.json:/app/policies/data.json:ro
+      - ./data/state_snapshot.pkl:/app/data/state_snapshot.pkl:ro
+      - app-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/salud', timeout=2)"]
+      interval: 5s
+      retries: 24
+
+  consola:
+    profiles: [app]
+    image: blindaje-psa:local
+    command: ["streamlit", "run", "console/app.py", "--server.address", "0.0.0.0", "--server.port", "8501"]
+    ports: ["127.0.0.1:${BLINDAJE_CONSOLA_PORT:-8501}:8501"]
+    environment: *entorno-app
+    volumes: *montajes-app
+    depends_on:
+      api: {condition: service_healthy}
+
+  sandbox:                           # sandbox oficial del reto; escucha solo en 127.0.0.1 de su contenedor
+    profiles: [evaluacion]
+    image: blindaje-psa:local
+    command: ["python", "Caso_de_estudio_Yuma_Pay/04_Sandbox_API/mock_api.py"]
+    volumes: ["./Caso_de_estudio_Yuma_Pay:/app/Caso_de_estudio_Yuma_Pay:ro"]
+
+  puente:                            # comparte la red del sandbox para alcanzar su 127.0.0.1:8080
+    profiles: [evaluacion]
+    image: blindaje-psa:local
+    network_mode: "service:sandbox"
+    command: ["sh", "-c", "sleep 5 && python -m blindaje.bridge --api http://api:8000 --sandbox http://127.0.0.1:8080"]
+    environment: *entorno-app
+    volumes:
+      - ./Caso_de_estudio_Yuma_Pay:/app/Caso_de_estudio_Yuma_Pay:ro
+      - ./models:/app/models               # escribe models/sandbox_metrics.json
+    depends_on:
+      api: {condition: service_healthy}
+      sandbox: {condition: service_started}
+
+  locust:                            # D1-15: Locust en Linux contra la API del contenedor
+    profiles: [carga]
+    image: blindaje-psa:local
+    command: ["locust", "-f", "loadtest/locustfile.py", "--host", "http://api:8000", "--headless",
+              "-u", "150", "-r", "50", "-t", "60s", "--csv", "/app/data/locust_linux", "--only-summary"]
+    volumes:
+      - ./Caso_de_estudio_Yuma_Pay:/app/Caso_de_estudio_Yuma_Pay:ro
+      - ./data:/app/data                   # deja la evidencia en data/locust_linux_*.csv
+    depends_on:
+      api: {condition: service_healthy}
+
 volumes:
   redisinsight-data:
+  app-data:

@@ -1,0 +1,17 @@
+.git
+.venv
+.github
+.vscode
+.pytest_cache
+.ruff_cache
+**/__pycache__
+*.pyc
+# Confidencial o generado: se monta en tiempo de ejecución, nunca va dentro de la imagen
+Caso_de_estudio_Yuma_Pay
+data
+models
+policies/data.json
+.env
+tests
+*.md
+*.drawio

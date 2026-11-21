@@ -60,7 +60,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "histogram_quantile(0.99, sum(rate(blindaje_decision_seconds_bucket[1m])) by (le)) * 1000",
+     "expr": "histogram_quantile(0.99, sum(rate(blindaje_decision_seconds_bucket{instancia=~\"$instancia\"}[1m])) by (le)) * 1000",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"
@@ -108,7 +108,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "sum(rate(blindaje_decisiones_total[1m]))",
+     "expr": "sum(rate(blindaje_decisiones_total{instancia=~\"$instancia\"}[1m]))",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"
@@ -164,7 +164,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "100 * sum(rate(blindaje_decisiones_total{decision=\"aprobar\"}[5m])) / sum(rate(blindaje_decisiones_total[5m]))",
+     "expr": "100 * sum(rate(blindaje_decisiones_total{instancia=~\"$instancia\",decision=\"aprobar\"}[5m])) / sum(rate(blindaje_decisiones_total{instancia=~\"$instancia\"}[5m]))",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"
@@ -216,7 +216,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "sum(increase(blindaje_reglas_fallidas_total[5m]))",
+     "expr": "sum(increase(blindaje_reglas_fallidas_total{instancia=~\"$instancia\"}[5m]))",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"
@@ -253,8 +253,8 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "histogram_quantile(0.50, sum(rate(blindaje_decision_seconds_bucket[1m])) by (le)) * 1000",
-     "legendFormat": "p50",
+     "expr": "histogram_quantile(0.50, sum(rate(blindaje_decision_seconds_bucket{instancia=~\"$instancia\"}[1m])) by (le, instancia)) * 1000",
+     "legendFormat": "p50 · {{instancia}}",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"
@@ -262,8 +262,8 @@
     },
     {
      "refId": "B",
-     "expr": "histogram_quantile(0.99, sum(rate(blindaje_decision_seconds_bucket[1m])) by (le)) * 1000",
-     "legendFormat": "p99",
+     "expr": "histogram_quantile(0.99, sum(rate(blindaje_decision_seconds_bucket{instancia=~\"$instancia\"}[1m])) by (le, instancia)) * 1000",
+     "legendFormat": "p99 · {{instancia}}",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"
@@ -309,8 +309,8 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "sum(rate(blindaje_decisiones_total[1m]))",
-     "legendFormat": "total",
+     "expr": "sum(rate(blindaje_decisiones_total{instancia=~\"$instancia\"}[1m])) by (instancia)",
+     "legendFormat": "{{instancia}}",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"
@@ -347,7 +347,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "sum(rate(blindaje_decisiones_total[1m])) by (decision)",
+     "expr": "sum(rate(blindaje_decisiones_total{instancia=~\"$instancia\"}[1m])) by (decision)",
      "legendFormat": "{{decision}}",
      "datasource": {
       "type": "prometheus",
@@ -356,5 +356,36 @@
     }
    ]
   }
- ]
+ ],
+ "templating": {
+  "list": [
+   {
+    "name": "instancia",
+    "label": "API",
+    "type": "query",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "prometheus"
+    },
+    "query": {
+     "query": "label_values(blindaje_decision_seconds_count, instancia)",
+     "refId": "instancia"
+    },
+    "definition": "label_values(blindaje_decision_seconds_count, instancia)",
+    "includeAll": true,
+    "multi": true,
+    "allValue": ".*",
+    "refresh": 2,
+    "current": {
+     "selected": true,
+     "text": [
+      "All"
+     ],
+     "value": [
+      "$__all"
+     ]
+    }
+   }
+  ]
+ }
 }
