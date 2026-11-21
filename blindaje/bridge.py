@@ -83,7 +83,11 @@ def main(argv=None):
     api = httpx.Client(base_url=args.api, timeout=10)
     if not args.no_reiniciar:
         sb.post("/v1/reiniciar").raise_for_status()
-        rec = api.post("/v1/estado/recargar").json()
+        r = api.post("/v1/estado/recargar")
+        if r.status_code == 404:
+            raise SystemExit("La API no está en modo pruebas: no se puede reiniciar su estado y las métricas "
+                             "quedarían contaminadas. Levántala con BLINDAJE_MODO_PRUEBAS=1 o usa --no-reiniciar.")
+        rec = r.json()
         print("Estado de la API recargado desde el snapshot" if rec["recargado"] else
               "AVISO: la API no recargó el estado; si ya corriste el puente, reinicia la API o warm_state")
 

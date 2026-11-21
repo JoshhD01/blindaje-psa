@@ -42,6 +42,9 @@ SQLITE_PATH = Path(os.getenv("BLINDAJE_SQLITE", ROOT / "data" / "blindaje.db"))
 KAFKA_BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "127.0.0.1:29092")
 SANDBOX_URL = os.getenv("SANDBOX_URL", "http://127.0.0.1:8080")
 API_URL = os.getenv("BLINDAJE_API_URL", "http://127.0.0.1:8000")
+# Modo pruebas: habilita POST /v1/estado/recargar (repetir corridas contra el sandbox). Apagado por defecto:
+# en un piloto o en producción reiniciar el estado vivo desde la red no debe ser posible.
+MODO_PRUEBAS = os.getenv("BLINDAJE_MODO_PRUEBAS", "0") == "1"
 
 # Prevalencia real del caso (≈ 1 de cada 10.000) y volumen diario, para proyecciones honestas
 REAL_PREVALENCE = 1 / 10_000

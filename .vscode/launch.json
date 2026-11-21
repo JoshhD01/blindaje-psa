@@ -52,7 +52,8 @@
       "module": "uvicorn",
       "cwd": "${workspaceFolder}",
       "env": {
-        "PYTHONIOENCODING": "utf-8"
+        "PYTHONIOENCODING": "utf-8",
+        "BLINDAJE_MODO_PRUEBAS": "1"
       },
       "justMyCode": true,
       "console": "integratedTerminal",

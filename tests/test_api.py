@@ -1,28 +1,123 @@
+"""API de decisión: contrato HTTP con un motor falso (corre en el CI) y con el modelo real (local)."""
 import time
 
 import numpy as np
 import pytest
 from conftest import needs_model
+from fastapi.testclient import TestClient
 
+from blindaje import api, config
 from blindaje.datos import operaciones_api
 
-pytestmark = needs_model
+OPERACION = {
+    "id_transaccion": "T-API-1", "fecha_hora": "2026-09-02 10:00:00", "id_cliente": "C00001",
+    "tipo_operacion": "transferencia_inmediata", "canal": "app", "monto_cop": 120_000, "saldo_antes_cop": 900_000,
+    "id_destino": "EXT1", "tipo_destino": "otra_entidad", "destino_nuevo": 0, "id_dispositivo": "D1",
+    "dispositivo_nuevo": 0, "cambio_clave_24h": 0, "cambio_sim_48h": 0, "departamento_ip": "",
+    "ip_departamento_distinto": 0, "antiguedad_cuenta_dias": 900,
+}
 
+
+class MotorFalso:
+    """Mismo contrato que BlindajeEngine, sin modelo ni datos."""
+
+    def __init__(self, audit=None, **_):
+        self.audit = audit
+        self.eventos, self.lista_destinos, self.recargas = [], [], 0
+        self.scorer = type("S", (), {"version": "falso-1"})()
+        self.rules = type("R", (), {"version": "python:prueba"})()
+        self.store = type("St", (), {"backend": "memory"})()
+
+    def score(self, txn):
+        decision = "retener" if txn["monto_cop"] >= 1_000_000 else "aprobar"
+        return {"id_transaccion": txn["id_transaccion"], "decision": decision, "puntaje": 0.5,
+                "nivel_modelo": decision, "razones": ["prueba"], "reglas_activadas": [],
+                "mensaje_cliente": "m", "version_modelo": "falso-1", "version_reglas": "python:prueba",
+                "reglas_ok": decision == "aprobar", "latencia_ms": 1.0}
+
+    def event(self, ev):
+        self.eventos.append(ev)
+
+    def lista(self, destino):
+        self.lista_destinos.append(destino)
+
+    def reload_snapshot(self):
+        self.recargas += 1
+        return True
+
+
+@pytest.fixture
+def falso(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "SQLITE_PATH", tmp_path / "api.db")
+    monkeypatch.setattr(api, "BlindajeEngine", MotorFalso)
+    with TestClient(api.app) as c:
+        yield c
+
+
+def test_contrato_y_metricas(falso):
+    d = falso.post("/v1/score", json=OPERACION).json()
+    assert d["decision"] == "aprobar" and d["reglas_ok"] is True
+    falso.post("/v1/score", json=dict(OPERACION, id_transaccion="T-API-2", monto_cop=2_000_000))
+    m = falso.get("/metrics").text
+    assert 'blindaje_decisiones_total{decision="retener"}' in m
+    assert "blindaje_reglas_fallidas_total" in m
+
+
+@pytest.mark.parametrize("campo,valor", [
+    ("tipo_operacion", "bloquear_cuenta"),     # la API nunca acepta acciones sobre la cuenta
+    ("tipo_destino", "desconocido"),
+    ("canal", "fax"),
+    ("fecha_hora", "02/09/2026 10:00"),
+    ("monto_cop", -1),
+    ("destino_nuevo", 2),
+])
+def test_rechaza_entradas_invalidas(falso, campo, valor):
+    assert falso.post("/v1/score", json=dict(OPERACION, **{campo: valor})).status_code == 422
+
+
+def test_falta_campo_obligatorio(falso):
+    sin_cliente = {k: v for k, v in OPERACION.items() if k != "id_cliente"}
+    assert falso.post("/v1/score", json=sin_cliente).status_code == 422
+
+
+def test_eventos_uno_o_lista(falso):
+    ev = {"fecha_hora": "2026-09-01 10:00:00", "id_cliente": "C1", "tipo_evento": "inicio_sesion",
+          "resultado": "fallido"}
+    assert falso.post("/v1/eventos", json=ev).json() == {"aplicados": 1}
+    assert falso.post("/v1/eventos", json=[ev, ev]).json() == {"aplicados": 2}
+    assert falso.post("/v1/eventos", json=dict(ev, tipo_evento="otro")).status_code == 422
+
+
+def test_lista_y_salud(falso):
+    assert falso.post("/v1/lista", json={"destino": "EXT9"}).json() == {"agregado": "EXT9"}
+    s = falso.get("/v1/salud").json()
+    assert s == {"estado": "ok", "version_modelo": "falso-1", "estado_vivo": "memory",
+                 "reglas": "python:prueba", "bitacora_descartadas": 0}
+
+
+def test_recargar_no_existe_fuera_del_modo_pruebas(falso, monkeypatch):
+    """D1-08: reiniciar el estado vivo desde la red solo es posible en modo pruebas."""
+    monkeypatch.setattr(config, "MODO_PRUEBAS", False)
+    r = falso.post("/v1/estado/recargar")
+    assert r.status_code == 404
+    assert api.engine.recargas == 0
+
+
+def test_recargar_en_modo_pruebas(falso, monkeypatch):
+    monkeypatch.setattr(config, "MODO_PRUEBAS", True)
+    assert falso.post("/v1/estado/recargar").json() == {"recargado": True, "nota": None}
+    assert api.engine.recargas == 1
+
+
+# ───────────── con el modelo real (local: necesita models/ y los datos del caso) ─────────────
 
 @pytest.fixture(scope="module")
-def client(tmp_path_factory):
-    import os
-
-    os.environ["BLINDAJE_SQLITE"] = str(tmp_path_factory.mktemp("db") / "test.db")
-    from fastapi.testclient import TestClient
-
-    from blindaje import config
-
-    config.SQLITE_PATH = __import__("pathlib").Path(os.environ["BLINDAJE_SQLITE"])
-    from blindaje.api import app
-
-    with TestClient(app) as c:
+def real(tmp_path_factory):
+    mp = pytest.MonkeyPatch()
+    mp.setattr(config, "SQLITE_PATH", tmp_path_factory.mktemp("db") / "test.db")
+    with TestClient(api.app) as c:
         yield c
+    mp.undo()
 
 
 @pytest.fixture(scope="module")
@@ -30,35 +125,21 @@ def txns(data):
     return operaciones_api(data.tx.iloc[90_000:91_200])
 
 
-def test_contrato_de_salida(client, txns):
-    r = client.post("/v1/score", json=txns[0])
-    assert r.status_code == 200
-    d = r.json()
+@needs_model
+def test_contrato_con_modelo_real(real, txns):
+    d = real.post("/v1/score", json=txns[0]).json()
     assert d["decision"] in {"aprobar", "desafiar", "retener", "rechazar"}
+    assert d["nivel_modelo"] in {"aprobar", "desafiar", "retener"}
     assert 0 <= d["puntaje"] <= 1
-    assert d["razones"] and all(isinstance(s, str) for s in d["razones"])
+    assert 1 <= len(d["razones"]) <= 3 and all(isinstance(s, str) for s in d["razones"])
     assert d["mensaje_cliente"] and d["version_modelo"] and d["reglas_ok"] is True
 
 
-def test_rechaza_entrada_invalida(client, txns):
-    bad = dict(txns[0], tipo_operacion="bloquear_cuenta")
-    assert client.post("/v1/score", json=bad).status_code == 422
-
-
-def test_eventos_y_salud(client):
-    ev = {"fecha_hora": "2026-09-01 10:00:00", "id_cliente": "C00001", "tipo_evento": "inicio_sesion",
-          "id_dispositivo": "DX", "resultado": "fallido"}
-    assert client.post("/v1/eventos", json=[ev, ev]).json() == {"aplicados": 2}
-    assert client.get("/v1/salud").json()["estado"] == "ok"
-    assert "blindaje_decision_seconds" in client.get("/metrics").text
-
-
-def test_latencia_p99_menor_a_300ms(client, txns):
+@needs_model
+def test_latencia_p99_menor_a_300ms(real, txns):
     lat = []
     for t in txns[1:1001]:
         t0 = time.perf_counter()
-        assert client.post("/v1/score", json=t).status_code == 200
+        assert real.post("/v1/score", json=t).status_code == 200
         lat.append(1000 * (time.perf_counter() - t0))
-    p99 = float(np.percentile(lat, 99))
-    print(f"p50={np.percentile(lat, 50):.1f} ms p99={p99:.1f} ms")
-    assert p99 < 300
+    assert float(np.percentile(lat, 99)) < 300

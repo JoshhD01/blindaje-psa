@@ -325,8 +325,14 @@ def main() -> int:
         return 2
 
     if not a.sin_recargar:
-        rec = api.post("/v1/estado/recargar").json()
-        print(f"Estado reiniciado: {rec['recargado']}" + (f" ({rec['nota']})" if rec.get("nota") else ""))
+        r = api.post("/v1/estado/recargar")
+        if r.status_code == 404:
+            print("AVISO: la API no está en modo pruebas (BLINDAJE_MODO_PRUEBAS=1): los casos quedarán en el "
+                  "estado vivo. Usa --sin-recargar para no ver este aviso.")
+            a.sin_recargar = True
+        else:
+            rec = r.json()
+            print(f"Estado reiniciado: {rec['recargado']}" + (f" ({rec['nota']})" if rec.get("nota") else ""))
 
     fallas = brechas = 0
     latencias: list[float] = []

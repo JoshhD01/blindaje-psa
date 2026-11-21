@@ -5,7 +5,7 @@
 POST /v1/score     transacción (esquema Transaccion del sandbox) → decisión con puntaje y razones
 POST /v1/eventos   eventos de sesión y dispositivo (uno o lista) → actualizan el estado vivo
 POST /v1/lista     agrega un destino a la lista restrictiva (fraude confirmado por analista)
-POST /v1/estado/recargar  vuelve al snapshot de warm_state (solo pruebas con el sandbox)
+POST /v1/estado/recargar  vuelve al snapshot de warm_state (solo con BLINDAJE_MODO_PRUEBAS=1; si no, 404)
 GET  /v1/salud     estado del servicio y adaptadores
 GET  /metrics      métricas de Prometheus
 """
@@ -14,12 +14,14 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, HTTPException, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel, Field
 
+from blindaje import config
 from blindaje.audit import AuditLog
 from blindaje.engine import BlindajeEngine
+from blindaje.features import TIPOS_DESTINO, TIPOS_OPERACION
 
 LAT = Histogram("blindaje_decision_seconds", "Latencia de la decisión",
                 buckets=(.001, .0025, .005, .01, .025, .05, .1, .2, .3, .5, 1))
@@ -32,13 +34,12 @@ class Transaccion(BaseModel):
     id_transaccion: str
     fecha_hora: str = Field(pattern=r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
     id_cliente: str
-    tipo_operacion: Literal["transferencia_inmediata", "pago_qr", "retiro_corresponsal", "retiro_cajero",
-                            "pago_servicios", "recarga_celular", "compra_tarjeta_virtual"]
+    tipo_operacion: Literal[tuple(TIPOS_OPERACION)]
     canal: Literal["app", "corresponsal", "cajero"]
     monto_cop: int = Field(ge=0)
     saldo_antes_cop: int
     id_destino: str
-    tipo_destino: Literal["cuenta_yuma", "otra_entidad", "comercio", "corresponsal", "cajero", "servicio", "operador"]
+    tipo_destino: Literal[tuple(TIPOS_DESTINO)]
     destino_nuevo: Literal[0, 1]
     id_dispositivo: str
     dispositivo_nuevo: Literal[0, 1]
@@ -124,9 +125,12 @@ async def lista(item: Lista):
     return {"agregado": item.destino}
 
 
-@app.post("/v1/estado/recargar")
+@app.post("/v1/estado/recargar", include_in_schema=config.MODO_PRUEBAS)
 def recargar():
     """Solo para pruebas con el sandbox: vuelve al estado cargado por warm_state."""
+    if not config.MODO_PRUEBAS:
+        # Igual que una ruta inexistente: fuera del modo pruebas el endpoint no existe.
+        raise HTTPException(status_code=404, detail="Not Found")
     ok = engine.reload_snapshot()
     return {"recargado": ok, "nota": None if ok else "solo disponible con estado en memoria y snapshot"}
 
