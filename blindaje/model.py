@@ -88,15 +88,12 @@ class Scorer:
         self.thresholds = json.loads(thr_path.read_text(encoding="utf-8"))
         self.version = self.meta["version"]
 
-    def raw(self, X: np.ndarray) -> np.ndarray:
-        """Probabilidad sin calibrar (los umbrales se definen sobre esta escala)."""
-        return self.booster.inplace_predict(add_anomaly(self.iforest, X))
-
     def calibrated(self, raw: np.ndarray) -> np.ndarray:
         return np.clip(np.interp(raw, self._cx, self._cy), 0.0, 1.0)
 
     def score_fast(self, x: list[float]):
-        """Camino rápido de cada operación: (prob_cruda, puntaje_calibrado, vector con anomalía)."""
+        """Camino rápido de cada operación: (prob_cruda, puntaje_calibrado, vector con anomalía).
+        La probabilidad cruda es la escala de los umbrales; el puntaje calibrado es el que se muestra."""
         xa = np.empty((1, len(MODEL_FEATURES)), dtype=np.float32)
         xa[0, :-1] = x
         xa[0, -1] = self.fast_iforest.anomaly(xa[0, :-1])
@@ -109,11 +106,6 @@ class Scorer:
         XA = np.atleast_2d(np.asarray(XA, dtype=np.float32))
         dm = xgb.DMatrix(XA, feature_names=MODEL_FEATURES, nthread=1)
         return self.booster.predict(dm, pred_contribs=True)[:, :-1]
-
-    def score_one(self, x: list[float]):
-        """Devuelve (prob_cruda, puntaje_calibrado, contribuciones SHAP por variable, vector con anomalía)."""
-        raw, puntaje, xa = self.score_fast(x)
-        return raw, puntaje, self.contribs(xa)[0], xa
 
     def level(self, raw: float) -> str:
         if raw >= self.thresholds["retener"]:

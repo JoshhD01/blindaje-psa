@@ -140,3 +140,34 @@ def test_python_y_opa_deciden_igual():
             f_in = {k: float(fx[FEATURE_INDEX[k]]) for k in USED_FEATURES}
             opa = c.post(config.OPA_URL, json={"input": {"txn": t, "f": f_in}}).json()["result"]["acciones"]
             assert ids(opa) == ids(evaluate_rules(t, fx, CFG)), (t, f_in)
+
+
+# ───────────── Motor de reglas con OPA: degradación ─────────────
+
+def test_si_opa_no_responde_decide_el_modelo_y_lo_informa(monkeypatch):
+    """Garantía de disponibilidad: sin OPA no hay acciones de reglas y la respuesta lleva reglas_ok=false."""
+    from blindaje import config
+    from blindaje.rules import RuleEngine
+
+    monkeypatch.setattr(config, "OPA_URL", "http://127.0.0.1:9/v1/data/blindaje/decision")
+    motor = RuleEngine(backend="opa")
+    assert motor.version.startswith("opa:")
+    acciones, ok = motor.evaluate(txn(dispositivo_nuevo=1, destino_nuevo=1, monto_cop=10**7), x())
+    assert acciones == [] and ok is False
+
+
+@pytest.mark.integracion
+def test_motor_opa_igual_al_de_python():
+    import httpx
+
+    from blindaje import config
+    from blindaje.rules import RuleEngine
+
+    try:
+        httpx.get(config.OPA_URL.split("/v1/")[0] + "/health", timeout=0.5).raise_for_status()
+    except httpx.HTTPError:
+        pytest.skip("OPA no responde en 127.0.0.1:8181")
+    motor = RuleEngine(backend="opa")
+    t, fx = txn(cambio_sim_48h=1, dispositivo_nuevo=1, destino_nuevo=1, monto_cop=10**7), x(fallidos_1h=5)
+    acciones, ok = motor.evaluate(t, fx)
+    assert ok is True and ids(acciones) == ids(evaluate_rules(t, fx, CFG))

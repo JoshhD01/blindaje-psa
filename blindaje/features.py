@@ -152,7 +152,7 @@ def compute(txn: dict, ts: int, cst: dict | None, dst: dict | None, en_lista: bo
             snd24.add(s_sender)
             if s_dn:
                 vict24.add(s_sender)
-    es_yuma = dest in apertura
+    es_yuma = dest_is_account(dest, apertura)
     dest_age = math.log1p(max(0, ts - apertura[dest]) / 86_400) if es_yuma else -1.0
     inb_sum = 0.0
     inb_snd = set()
@@ -164,6 +164,14 @@ def compute(txn: dict, ts: int, cst: dict | None, dst: dict | None, en_lista: bo
           math.log1p(inb_sum), float(len(inb_snd)), min(monto / inb_sum, 5.0) if (salida and inb_sum > 0) else 0.0,
           1.0 if en_lista else 0.0]
     return v
+
+
+def _recordar_dispositivo(cst: dict, dev: str | None, ts: int) -> None:
+    """Guarda cuándo se vio por primera vez un dispositivo (conserva los MAX_DEVICES más recientes)."""
+    if dev and dev not in cst["dev"]:
+        cst["dev"][dev] = ts
+        if len(cst["dev"]) > MAX_DEVICES:
+            del cst["dev"][min(cst["dev"], key=cst["dev"].get)]
 
 
 def apply_txn(txn: dict, ts: int, cst: dict, dst: dict, dest_cst: dict | None) -> None:
@@ -180,12 +188,7 @@ def apply_txn(txn: dict, ts: int, cst: dict, dst: dict, dest_cst: dict | None) -
         # descarta un extremo de forma alterna para conservar la forma de la distribución
         cst["amt"].pop(0 if cst["n"] % 2 else -1)
     cst["n"] += 1
-    dev = txn.get("id_dispositivo")
-    if dev and dev not in cst["dev"]:
-        cst["dev"][dev] = ts
-        if len(cst["dev"]) > MAX_DEVICES:
-            oldest = min(cst["dev"], key=cst["dev"].get)
-            del cst["dev"][oldest]
+    _recordar_dispositivo(cst, txn.get("id_dispositivo"), ts)
     _prune(cst["fail"], ts, H24)
     if salida or tipo in ("pago_servicios", "recarga_celular", "compra_tarjeta_virtual"):
         _prune(dst["snd"], ts, D7)
@@ -202,17 +205,13 @@ def apply_event(ev: dict, ts: int, cst: dict) -> None:
         _prune(cst["fail"], ts, H24)
         cst["fail"].append([ts])
         return
-    dev = ev.get("id_dispositivo")
     if tipo == "registro_dispositivo":
         cst["reg"] = ts
     elif tipo == "cambio_clave":
         cst["pwd"] = ts
     elif tipo == "cambio_sim_detectado":
         cst["sim"] = ts
-    if dev and dev not in cst["dev"]:
-        cst["dev"][dev] = ts
-        if len(cst["dev"]) > MAX_DEVICES:
-            del cst["dev"][min(cst["dev"], key=cst["dev"].get)]
+    _recordar_dispositivo(cst, ev.get("id_dispositivo"), ts)
 
 
 def dest_is_account(dest: str, apertura: dict) -> bool:

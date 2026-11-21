@@ -17,8 +17,10 @@ def test_iforest_rapido_igual_a_sklearn():
     ref = -s.iforest.score_samples(X)
     fast = np.array([s.fast_iforest.anomaly(r) for r in X])
     np.testing.assert_allclose(ref, fast, rtol=1e-9, atol=1e-12)
-    raw_batch = s.raw(X)
-    raw_one = np.array([s.score_one(r)[0] for r in X])
+    from blindaje.model import add_anomaly
+
+    raw_batch = s.booster.inplace_predict(add_anomaly(s.iforest, X))     # camino en lote del entrenamiento
+    raw_one = np.array([s.score_fast(r)[0] for r in X])                    # camino rápido de la API
     np.testing.assert_allclose(raw_batch, raw_one, atol=1e-5)
 
 
