@@ -17,13 +17,13 @@ from pathlib import Path
 from blindaje import config
 
 COLUMNS = ["id_transaccion", "fecha_hora", "id_cliente", "id_destino", "tipo_operacion", "monto_cop", "decision",
-           "puntaje", "razones", "reglas", "version_modelo", "version_reglas", "reglas_ok", "latencia_ms",
-           "variables", "contribuciones", "creado_en"]
+           "nivel_modelo", "puntaje", "razones", "reglas", "version_modelo", "version_reglas", "reglas_ok",
+           "latencia_ms", "variables", "contribuciones", "creado_en"]
 
 SQLITE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS decisiones (
   id_transaccion TEXT PRIMARY KEY, fecha_hora TEXT, id_cliente TEXT, id_destino TEXT, tipo_operacion TEXT,
-  monto_cop INTEGER, decision TEXT, puntaje REAL, razones TEXT, reglas TEXT, version_modelo TEXT,
+  monto_cop INTEGER, decision TEXT, nivel_modelo TEXT, puntaje REAL, razones TEXT, reglas TEXT, version_modelo TEXT,
   version_reglas TEXT, reglas_ok INTEGER, latencia_ms REAL, variables TEXT, contribuciones TEXT, creado_en REAL
 );
 CREATE INDEX IF NOT EXISTS ix_decisiones_decision ON decisiones(decision);
@@ -34,13 +34,25 @@ CREATE TABLE IF NOT EXISTS etiquetas (
 """
 
 
+# Columnas agregadas después de la primera versión del esquema: se crean en bitácoras existentes al arrancar.
+# nivel_modelo (D1-04): lo que el modelo decidió solo, antes de las reglas duras.
+MIGRACIONES = [("nivel_modelo", "TEXT")]
+
+
 class SqliteSink:
     def __init__(self, path: Path | None = None):
         self.path = Path(path or config.SQLITE_PATH)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         con = self.connect()
-        con.executescript(SQLITE_SCHEMA)
-        con.close()
+        try:
+            con.executescript(SQLITE_SCHEMA)
+            existentes = {fila[1] for fila in con.execute("PRAGMA table_info(decisiones)")}
+            for col, tipo in MIGRACIONES:
+                if col not in existentes:
+                    con.execute(f"ALTER TABLE decisiones ADD COLUMN {col} {tipo}")
+            con.commit()
+        finally:
+            con.close()
 
     def connect(self):
         con = sqlite3.connect(self.path, timeout=10, check_same_thread=False)
@@ -60,9 +72,15 @@ class PostgresSink:
 
         self.psycopg = psycopg
         self.url = url or config.DATABASE_URL
+        try:
+            with self.connect() as con:
+                for col, tipo in MIGRACIONES:
+                    con.execute(f"ALTER TABLE decisiones ADD COLUMN IF NOT EXISTS {col} {tipo}")
+        except psycopg.Error as e:  # la bitácora nunca debe impedir que la API arranque
+            print(f"[audit] no se pudo migrar PostgreSQL ({e}); se reintentará al escribir")
 
     def connect(self):
-        return self.psycopg.connect(self.url, autocommit=True)
+        return self.psycopg.connect(self.url, autocommit=True, connect_timeout=3)
 
     def write(self, con, rows: list[dict]) -> None:
         ph = ",".join(["%s"] * len(COLUMNS))
@@ -87,10 +105,10 @@ def make_sink(backend: str | None = None):
 class AuditLog:
     """Escritor en segundo plano con lotes de hasta 500 filas."""
 
-    def __init__(self, sink=None, contrib_fn=None):
+    def __init__(self, sink=None, contrib_fn=None, capacidad: int = 100_000):
         self.sink = sink or make_sink()
         self.contrib_fn = contrib_fn     # Scorer.contribs: SHAP en lote para filas que llegan sin contribuciones
-        self.q: queue.Queue = queue.Queue(maxsize=100_000)
+        self.q: queue.Queue = queue.Queue(maxsize=capacidad)
         self.dropped = 0
         self._stop = threading.Event()
         self.t = threading.Thread(target=self._run, name="audit-writer", daemon=True)

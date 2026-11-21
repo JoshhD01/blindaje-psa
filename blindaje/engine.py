@@ -62,7 +62,8 @@ class BlindajeEngine:
             self.audit.record({
                 **{k: txn[k] for k in ("id_transaccion", "fecha_hora", "id_cliente", "id_destino", "tipo_operacion",
                                        "monto_cop")},
-                "decision": decision, "puntaje": out["puntaje"], "razones": razones, "reglas": reglas,
+                "decision": decision, "nivel_modelo": nivel, "puntaje": out["puntaje"], "razones": razones,
+                "reglas": reglas,
                 "version_modelo": out["version_modelo"], "version_reglas": out["version_reglas"],
                 "reglas_ok": reglas_ok, "latencia_ms": latencia,
                 "xa": xa, "contrib": contrib,

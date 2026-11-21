@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS decisiones (
   tipo_operacion TEXT,
   monto_cop BIGINT,
   decision TEXT,
+  nivel_modelo TEXT,
   puntaje DOUBLE PRECISION,
   razones TEXT,
   reglas TEXT,
