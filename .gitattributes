@@ -1,0 +1,5 @@
+# Finales de línea LF en el repo (los scripts del contenedor y el CI corren en Linux)
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.drawio text eol=lf
