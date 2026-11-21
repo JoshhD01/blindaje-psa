@@ -5,6 +5,7 @@ Sistema antifraude en tiempo real para Yuma Pay (organización ficticia del reto
 - Plan de ejecución, comandos y guion de la demo: [`PLAN.md`](PLAN.md)
 - Problema: [`problematica.md`](problematica.md) · Mapa de flujo de valor: `VSM_Blindaje_PSA.drawio`
 - Lo que falta del stack completo: [`deudas.md`](deudas.md)
+- Cómo se cerraron las deudas de la Fase 1 y qué hace hoy el sistema: [`SOLUCION_DEUDAS_FASE1.md`](SOLUCION_DEUDAS_FASE1.md)
 
 ## Inicio rápido (sin Docker)
 

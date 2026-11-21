@@ -7,17 +7,17 @@ Fecha: 2026-11-21 · Rama: `deudas-fase1` (sale de `main`) · Backlog original: 
 | | Antes | Después |
 |---|---|---|
 | Deudas de Fase 1 abiertas | 15 | **0** (15 cerradas, cada una con prueba o medición) |
-| Commits | ninguno | ⟨pendiente⟩ commits atómicos, uno por deuda o grupo de deudas relacionadas |
-| Pruebas automáticas (pytest) | 22 | ⟨pendiente⟩ (⟨pendiente⟩ corren sin datos ni modelo, como en el CI) |
+| Commits | ninguno | 15 (1 en `main` + 14 en `deudas-fase1`), uno por deuda o grupo de deudas relacionadas |
+| Pruebas automáticas (pytest) | 22 | **107** (93 corren sin datos ni modelo, como en el CI; 6 son de integración) |
 | Pruebas de reglas en OPA | 6 | 9 |
 | Linter | ninguno | `ruff` con 10 familias de reglas, 0 hallazgos |
 | CI | ninguno | GitHub Actions: lint, pytest con cobertura y `opa test` |
-| Cobertura de `blindaje/` + `console/` | sin medir | ⟨pendiente⟩ |
+| Cobertura de `blindaje/` + `console/` | sin medir | **81 %** total · ~95 % sin contar los 4 programas de línea de comandos (`bridge`, `stream`, `train`, `warm_state`), verificados corriéndolos |
 
 Hallazgos que cambiaron el diagnóstico:
 
 - **D1-03 no era un defecto del modelo.** Con `destino_nuevo = 1` la contribución SHAP nunca es negativa en
-  sep–oct (0 de ⟨pendiente⟩ operaciones). El −2,1 que se veía en T00091795 era `destino_nuevo = 0`: el destino ya
+  sep–oct (0 de 8.229 operaciones). El −2,1 que se veía en T00091795 era `destino_nuevo = 0`: el destino ya
   era conocido y eso baja el riesgo. El defecto estaba en la consola, que mostraba el nombre de la variable
   sin su valor.
 - **D1-07 era real y grave.** Con 8 hilos escribiendo el mismo cliente en Valkey, la versión anterior guardó
@@ -61,7 +61,7 @@ Evidencia: `tests/test_bridge.py` (6 pruebas). Archivos: `blindaje/bridge.py`. C
 
 **D1-03 · SHAP "destino nuevo baja el riesgo".**
 Diagnóstico con datos: con `destino_nuevo = 1` la contribución nunca es negativa en sep–oct; la tasa de fraude
-es ⟨pendiente⟩ veces mayor con destino nuevo (⟨pendiente⟩ frente a ⟨pendiente⟩). El caso del jurado era `destino_nuevo = 0`.
+es unas 70 veces mayor con destino nuevo (5,68 % frente a 0,081 %). El caso del jurado era `destino_nuevo = 0`.
 Solución: `blindaje/variables.py` da nombre y **valor** legibles a las 51 variables; la gráfica SHAP muestra
 «destino nuevo para el cliente = no», «antigüedad de la cuenta = 12 días», «monto / saldo = 89 %», con una
 nota que explica cómo leerla. Evidencia: prueba de regresión
@@ -120,7 +120,10 @@ lógica pura se sacó a `blindaje/cola.py` (`tests/test_cola.py`). Commit `d4284
 Solución: `Dockerfile` (Python 3.13 slim, usuario sin privilegios) y perfiles de compose: `app` (API + consola),
 `evaluacion` (sandbox + puente) y `carga` (Locust). Los datos del caso, el modelo y el estado se montan y **nunca
 entran a la imagen** (`.dockerignore`). El sandbox del reto escucha solo en `127.0.0.1` y no se modifica: el
-puente comparte su red (`network_mode: service:sandbox`). Evidencia: ⟨pendiente⟩. Commit `cdd34f5`.
+puente comparte su red (`network_mode: service:sandbox`). Evidencia: imagen de 1,16 GB construida; la API del
+contenedor pasa los 16 casos de `probar_casos.py --infra`; el perfil `evaluacion` corrió sandbox + puente
+(`--limite 300`) y escribió `sandbox_metrics_demo.json` dejando el archivo oficial idéntico (mismo md5). La
+API corre con un usuario sin privilegios (uid 10001). Commit `cdd34f5`.
 
 ### P3
 
@@ -130,7 +133,8 @@ Solución: `reload()` en ambos estados; `warm_state` reutiliza `ValkeyStore.repl
 
 **D1-13 · Prometheus solo veía una API.**
 Solución: etiqueta `instancia` (`local`, `local-stack-completo`, `contenedor`) y variable `$instancia` en Grafana;
-latencia y operaciones por segundo por instancia. Evidencia: ⟨pendiente⟩. Commit `cdd34f5`.
+latencia y operaciones por segundo por instancia. Evidencia: Prometheus con las 3 APIs arriba y sus decisiones
+separadas (`local` 41.603, `contenedor` 28, `local-stack-completo` 28). Commit `cdd34f5`.
 
 **D1-14 · Redis Insight sin la conexión.**
 Solución: servicio `redisinsight-init` que registra `valkey:6379` por la API de Redis Insight si no existe.
@@ -138,8 +142,21 @@ Evidencia: se borró la conexión, el servicio la recreó y una segunda corrida 
 Commit `cdd34f5`.
 
 **D1-15 · Locust en Windows.**
-Solución: Locust corre en Linux (perfil `carga`) contra la API del contenedor. Evidencia: ⟨pendiente⟩.
-Commit `cdd34f5`.
+Solución: Locust corre en Linux (perfil `carga`) contra la API del contenedor, con `FastHttpUser`, desfase
+inicial aleatorio y 4 procesos. Al medir apareció un hallazgo: **la latencia que reporta Locust es sobre todo
+la del propio Locust**. Evidencia (Linux, 150 TPS, `data/locust_linux_*.csv`):
+
+| Medición | p50 | p99 | Sobre 300 ms |
+|---|---|---|---|
+| Cálculo dentro de la API (Prometheus) | 0,7 ms | 4,1 ms | — |
+| `carga_abierta.py`, 32 conexiones | 3,6 ms | 7,9 ms | 0 |
+| Locust, 150 usuarios en 1 proceso | 120 ms | 330 ms | 1,9 % |
+| Locust, 150 usuarios en 4 procesos | 99 ms | 280 ms | 0,7 % |
+
+La latencia de Locust crece con los usuarios aun a 15 req/s, con la API casi ociosa (15 usuarios → p50 22 ms;
+50 → 54 ms), y una solicitud a la vez tarda 2–3 ms con cualquier cliente HTTP (`loadtest/latencia_cliente.py`
+descarta Nagle/delayed ACK). Conclusión: la API cumple 150 TPS con p99 < 10 ms; la evidencia principal sigue
+siendo `carga_abierta.py`. Commits `cdd34f5`, `0773da2`.
 
 ## 4. Calidad del código
 
@@ -166,6 +183,15 @@ Commit `cdd34f5`.
 - `ORDEN` copiado en `probar_casos.py`; el mecanismo de "brechas" quedó sin uso al cerrar D1-06.
 - Respaldo para la llave antigua `decisiones_escudo` y la variable `_IDX` sin uso en `reasons.py`.
 - `zip(strict=True)` donde las secuencias deben coincidir: un desfase ahora falla en vez de perder datos.
+
+**Problemas que aparecieron al verificar (y se corrigieron).**
+
+- **Prueba inestable en Valkey:** 1 de cada ~6 corridas fallaba. Causa: con 8 hilos escribiendo el mismo cliente
+  sin pausa, un hilo podía agotar sus 50 reintentos (3 de 2.560 escrituras terminaban en error, sin perder datos).
+  Se agregó espera aleatoria creciente entre reintentos; 20 rondas × 320 escrituras concurrentes sin errores.
+  Commit `84c1466`.
+- **Streamlit consultaba la IP pública del equipo** en internet para mostrar una "External URL" en el
+  contenedor. `browser.serverAddress` en `.streamlit/config.toml` lo evita. Commit `0773da2`.
 
 **Un error que introduje y atrapé.** Al pasar los decimales a coma, una variable `dec` tapó la función `dec()`
 y la pestaña de auditoría se caía (`TypeError`). Lo detectó la revisión en el navegador; hoy lo cubre
@@ -201,7 +227,24 @@ mensaje para el cliente. **Nunca bloquea cuentas**: eso lo decide un analista en
 
 **Resultados actuales (septiembre–octubre, nunca vistos por el modelo).**
 
-⟨pendiente: tabla con la evaluación oficial nueva⟩
+Medido por el **sandbox oficial** el 2026-11-21 con el código de esta rama (41.575 operaciones decididas una a
+una por HTTP, `models/sandbox_metrics.json`, corrida completa):
+
+| Indicador | Motor actual | BLINDAJE PSA |
+|---|---|---|
+| Falsos positivos | 91,7 % | **46,3 %** (meta < 60 %) |
+| Fraude detectado | 56,5 % | **99,8 %** (493 de 494) |
+| Monto de fraude protegido | 71,5 % | **99,98 %** |
+| Momento de la decisión | hasta 15 min después de autorizar | **antes** de autorizar |
+| Alertas para analistas | 3.352 | **911** |
+| Latencia medida por el sandbox | — | p50 15,3 ms · p99 32,9 ms (antes: p99 47,3 ms) |
+| Latencia dentro de la API | — | p50 1,6 ms · p99 5,9 ms |
+| Decisiones | — | 39.447 aprobar · 1.217 desafiar · 763 retener · 148 rechazar |
+
+Las decisiones son idénticas a las de la evaluación anterior: `RED_MULA` no cambia ninguna en sep–oct y el
+reentrenamiento produjo el mismo modelo (mismo sha256; el entrenamiento es determinista). Con `nivel_modelo` en
+la bitácora ahora se sabe que de las 911 detenidas, **909 ya las detenía el modelo** y solo 2 las detuvo una
+regla que el modelo habría dejado pasar.
 
 ## 6. Cómo verificarlo
 
