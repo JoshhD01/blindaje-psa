@@ -4,6 +4,7 @@ toolbarMode = "minimal"      # oculta "Deploy" y el menú de desarrollo
 
 [browser]
 gatherUsageStats = false     # no enviar estadísticas de uso a Streamlit
+serverAddress = "127.0.0.1"  # dirección que se muestra; evita que Streamlit consulte la IP pública en internet
 
 [server]
 address = "127.0.0.1"        # solo local
