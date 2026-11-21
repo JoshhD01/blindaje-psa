@@ -60,7 +60,7 @@ def load_alertas(data_dir: Path | None = None) -> pd.DataFrame:
 
 def account_opening(clientes: pd.DataFrame) -> dict[str, int]:
     """Fecha de apertura de cada cuenta Yuma (dato conocido desde la vinculación, no es del futuro)."""
-    return dict(zip(clientes["id_cliente"], clientes["ts_vinculacion"].astype(int)))
+    return dict(zip(clientes["id_cliente"], clientes["ts_vinculacion"].astype(int), strict=True))
 
 
 def lista_restrictiva(alertas: pd.DataFrame, tx: pd.DataFrame) -> pd.DataFrame:
@@ -111,7 +111,7 @@ def stream(data: CaseData, hasta_ts: int | None = None):
         keys = keys[keys["ts"] < hasta_ts]
     records = [p.drop(columns=["_k", "_id"]).to_dict("records") for _, p in parts]
     names = [n for n, _ in parts]
-    for src, row in zip(keys["_src"].to_numpy(), keys["_row"].to_numpy()):
+    for src, row in zip(keys["_src"].to_numpy(), keys["_row"].to_numpy(), strict=True):
         yield names[src], records[src][row]
 
 

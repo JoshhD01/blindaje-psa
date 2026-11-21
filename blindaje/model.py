@@ -33,7 +33,7 @@ class FastIForest:
 
         left, right, feat, thr, val, roots = [], [], [], [], [], []
         off = 0
-        for t, (est, cols) in enumerate(zip(forest.estimators_, forest.estimators_features_)):
+        for t, (est, cols) in enumerate(zip(forest.estimators_, forest.estimators_features_, strict=True)):
             tr = est.tree_
             n = tr.node_count
             roots.append(off)

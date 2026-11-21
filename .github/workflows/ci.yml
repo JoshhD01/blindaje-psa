@@ -1,0 +1,41 @@
+# CI de BLINDAJE PSA (D1-09).
+# Los datos del caso están bajo NDA y no están en el repo: las pruebas que los necesitan (y las que
+# necesitan el modelo entrenado) se saltan aquí y corren en local con `python probar_casos.py` y pytest.
+name: CI
+
+on:
+  push:
+    branches: [main, "deudas-*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Lint y pruebas (Python)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Lint (ruff)
+        run: ruff check .
+      - name: Pruebas unitarias con cobertura
+        run: pytest -rs --cov=blindaje --cov=console --cov-report=term-missing
+
+  reglas:
+    name: Reglas duras (OPA)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: open-policy-agent/setup-opa@v2
+        with:
+          version: 1.0.0
+      - name: Umbrales de ejemplo (los reales son confidenciales)
+        run: cp config/opa-data.example.json policies/data.json
+      - run: opa test policies -v

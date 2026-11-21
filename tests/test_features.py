@@ -13,7 +13,7 @@ PROHIBIDAS = {"departamento", "rango_edad", "departamento_ip", "saldo_antes_cop"
 
 def test_no_usa_variables_prohibidas():
     assert not PROHIBIDAS & set(FEATURES)
-    assert not any(f.startswith("departamento") or "rango_edad" in f or f.startswith("edad") for f in FEATURES)
+    assert not any(f.startswith(("departamento", "edad")) or "rango_edad" in f for f in FEATURES)
 
 
 def test_sin_informacion_del_futuro(small):

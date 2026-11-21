@@ -45,7 +45,7 @@ TEMPLATES = {
                                                          "cambio de clave o SIM y salida de dinero"),
     "dest_remitentes_24h": (lambda v: v >= 3, lambda v: f"la cuenta destino recibió de {int(v)} remitentes distintos en 24 h"),
     "dest_victimas_nuevas_24h": (lambda v: v >= 2, lambda v: f"{int(v)} clientes enviaron por primera vez a este destino en 24 h"),
-    "dest_log_antiguedad": (lambda v: 0 <= v and _days(v) < 60, lambda v: f"la cuenta destino tiene {_days(v)} días"),
+    "dest_log_antiguedad": (lambda v: v >= 0 and _days(v) < 60, lambda v: f"la cuenta destino tiene {_days(v)} días"),
     "origen_remitentes_24h": (lambda v: v >= 2, lambda v: f"la cuenta recibió dinero de {int(v)} remitentes en 24 h"),
     "ratio_salida_entradas": (lambda v: v >= 0.8, lambda v: "saca casi todo lo que acaba de recibir (patrón de cuenta mula)"),
     "dest_en_lista": (lambda v: v == 1, lambda v: RULE_TEXT["LISTA_RESTRICTIVA"]),

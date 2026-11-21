@@ -35,10 +35,7 @@ def indicadores(es_fraude: pd.Series, marcada: pd.Series, monto: pd.Series, moda
     monto = monto.to_numpy()
     vp, fp, fn = int((m & f).sum()), int((m & ~f).sum()), int((~m & f).sum())
     # El monto de cuenta_mula es la segunda salida del mismo dinero: no se suma a pérdidas de clientes.
-    if modalidad is not None:
-        perd = f & (modalidad.to_numpy() != "cuenta_mula")
-    else:
-        perd = f
+    perd = f & (modalidad.to_numpy() != "cuenta_mula") if modalidad is not None else f
     return {
         "operaciones": int(len(f)),
         "fraudes": int(f.sum()),

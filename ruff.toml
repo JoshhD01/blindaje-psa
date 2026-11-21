@@ -1,0 +1,12 @@
+# Linter del proyecto (D1-09). Corre en el CI: python -m ruff check .
+target-version = "py312"
+line-length = 120
+extend-exclude = ["Caso_de_estudio_Yuma_Pay", "data", "models"]
+
+[lint]
+# F: errores reales (pyflakes) · E9/E7: sintaxis y sentencias · B: bugbear · W: espacios
+# SIM/RET/PIE: simplificaciones · UP: sintaxis moderna · I: orden de imports
+select = ["F", "E9", "E7", "B", "W", "SIM", "UP", "PIE", "RET", "I"]
+
+[lint.isort]
+known-first-party = ["blindaje", "loadtest"]

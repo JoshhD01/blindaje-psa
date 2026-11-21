@@ -1,0 +1,4 @@
+# Herramientas de calidad (CI y desarrollo). pip install -r requirements-dev.txt
+-r requirements.txt
+ruff==0.17.6
+pytest-cov==7.1.0

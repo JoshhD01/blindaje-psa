@@ -73,6 +73,13 @@ class PostgresSink:
                             [[r[c] for c in COLUMNS] for r in rows])
 
 
+def _por_variable(valores) -> str:
+    """JSON {variable: valor} en el orden del modelo (para reconstruir la decisión en una auditoría)."""
+    from blindaje.model import MODEL_FEATURES
+
+    return json.dumps({f: round(float(v), 4) for f, v in zip(MODEL_FEATURES, valores, strict=True)})
+
+
 def make_sink(backend: str | None = None):
     return PostgresSink() if (backend or config.AUDIT_BACKEND) == "postgres" else SqliteSink()
 
@@ -101,19 +108,17 @@ class AuditLog:
     def _prepare(self, batch: list[dict]) -> list[dict]:
         import numpy as np
 
-        from blindaje.model import MODEL_FEATURES
-
         missing = [r for r in batch if r.get("contrib") is None and r.get("xa") is not None]
         if missing and self.contrib_fn is not None:
             C = self.contrib_fn(np.vstack([r["xa"] for r in missing]))
-            for r, c in zip(missing, C):
+            for r, c in zip(missing, C, strict=True):
                 r["contrib"] = c
         out = []
         for r in batch:
             r = dict(r)
             xa, c = r.pop("xa", None), r.pop("contrib", None)
-            r["variables"] = json.dumps({f: round(float(v), 4) for f, v in zip(MODEL_FEATURES, xa)})                 if xa is not None else r.get("variables", "{}")
-            r["contribuciones"] = json.dumps({f: round(float(v), 4) for f, v in zip(MODEL_FEATURES, c)})                 if c is not None else r.get("contribuciones", "{}")
+            r["variables"] = _por_variable(xa) if xa is not None else r.get("variables", "{}")
+            r["contribuciones"] = _por_variable(c) if c is not None else r.get("contribuciones", "{}")
             r["razones"] = json.dumps(r["razones"], ensure_ascii=False)
             r["reglas"] = json.dumps(r["reglas"], ensure_ascii=False)
             r["reglas_ok"] = int(bool(r["reglas_ok"]))

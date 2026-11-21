@@ -6,8 +6,15 @@ from blindaje import config
 from blindaje.datos import epoch_of, load_all
 
 
+def data_ready() -> bool:
+    """Los datos del caso están bajo NDA: no viajan al repo ni al CI. Sin ellos se saltan esas pruebas."""
+    return (config.DATA_DIR / "transacciones.csv").exists()
+
+
 @pytest.fixture(scope="session")
 def data():
+    if not data_ready():
+        pytest.skip(f"faltan los datos del caso en {config.DATA_DIR} (confidenciales, no están en el repo)")
     return load_all()
 
 

@@ -61,7 +61,7 @@ def pick_thresholds(raw: np.ndarray, y: np.ndarray, target_precision: float, bud
 
 
 def decide_batch(raw, rules_out) -> pd.Series:
-    return pd.Series([combine(lvl, r)[0] for lvl, r in zip(raw, rules_out)])
+    return pd.Series([combine(lvl, r)[0] for lvl, r in zip(raw, rules_out, strict=True)])
 
 
 def model_levels(raw: np.ndarray, thr: dict) -> np.ndarray:
@@ -199,8 +199,6 @@ def main(argv=None):
         "protege_mas_monto": esc["sandbox"]["monto_fraude_protegido_pct"] > base["monto_fraude_protegido_pct"],
         "desafios_dentro_del_presupuesto": esc["friccion"]["legitimas_desafiadas_pct"] <= 100 * args.challenge_budget,
     }
-    ratio = esc["solo_retener"]["alertas_a_analista"] / max(base["marcadas"], 1)
-    esc["prevalencia_real"]["alertas_por_dia_escaladas_vs_motor_actual"] = int(round(4000 * ratio))
     gate = {k: bool(v) for k, v in gate.items()}
     report["puerta_de_calidad"] = dict(gate, aprobada=all(gate.values()))
 

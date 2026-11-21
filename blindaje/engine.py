@@ -9,7 +9,8 @@ import time
 from pathlib import Path
 
 from blindaje import config
-from blindaje.datos import account_opening, epoch_of as epoch, load_clientes
+from blindaje.datos import account_opening, load_clientes
+from blindaje.datos import epoch_of as epoch
 from blindaje.decision import combine
 from blindaje.features import compute
 from blindaje.model import Scorer
