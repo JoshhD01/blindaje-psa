@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 
+from blindaje.cola import cop
 from blindaje.features import CAP_MIN, TIPOS_DESTINO, TIPOS_OPERACION
 
 NOMBRES = {
@@ -57,7 +58,7 @@ def fmt_minutos(m: float) -> str:
 
 
 def _pesos(v: float) -> str:
-    return "$ " + f"{math.expm1(v):,.0f}".replace(",", ".")
+    return cop(math.expm1(v))
 
 
 def nombre(variable: str) -> str:
