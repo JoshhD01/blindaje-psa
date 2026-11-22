@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ErrorBloque, Panel, PillDecision } from "../components/Comunes";
 import { api } from "../lib/api";
-import { probabilidad } from "../lib/formato";
+import { probabilidad, SIN_DATO } from "../lib/formato";
 
 const PASOS = [
   "Abre el caso más urgente: la cola está ordenada por monto en riesgo.",
@@ -23,7 +23,7 @@ export function Guia() {
         </div>
       </div>
       {q.isError && <ErrorBloque error={q.error} reintentar={() => q.refetch()} />}
-      <div className="fila-mitades">
+      <div className="fila-mitades" style={{ rowGap: "var(--space-2xl)" }}>
         <Panel titulo="Cómo revisar un caso">
           <ol className="lista grid gap-2">
             {PASOS.map((p) => (
@@ -58,7 +58,8 @@ export function Guia() {
           </div>
         </Panel>
         <Panel titulo="Reglas duras" className="col-span-full">
-          <table className="tabla">
+          <div className="desliza">
+          <table className="tabla" style={{ minWidth: 520 }}>
             <thead>
               <tr>
                 <th>Regla</th>
@@ -72,21 +73,22 @@ export function Guia() {
                   <td>
                     <div className="dos-lineas">
                       <span>{r.texto[0].toUpperCase() + r.texto.slice(1)}</span>
-                      <span className="linea2 id" style={{ fontSize: "0.8125rem" }}>{r.id}</span>
+                      <span className="linea2 id">{r.id}</span>
                     </div>
                   </td>
-                  <td className="muted">{r.accion ?? "—"}</td>
-                  <td className="der num">{r.precision_validacion == null ? "—" : probabilidad(r.precision_validacion)}</td>
+                  <td className="muted">{r.accion ?? SIN_DATO}</td>
+                  <td className="der num">{r.precision_validacion == null ? SIN_DATO : probabilidad(r.precision_validacion)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         </Panel>
         <Panel titulo="Variables que mira el modelo" className="col-span-full">
           <div className="grid gap-6" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
             {g?.grupos.map((gr) => (
               <section key={gr.grupo}>
-                <h3 className="mb-2 font-semibold">{gr.grupo}</h3>
+                <h3 className="mb-2">{gr.grupo}</h3>
                 <ul className="grid gap-1 muted" style={{ listStyle: "none", margin: 0, padding: 0 }}>
                   {gr.variables.map((v) => (
                     <li key={v.variable}>{v.nombre}</li>

@@ -85,12 +85,14 @@ Invariantes que cruzan archivos:
 - **Bitácora:** `AuditLog` encola y escribe en lotes en un hilo (SQLite por defecto, Postgres con
   `BLINDAJE_AUDIT=postgres`); las contribuciones SHAP de las aprobadas se calculan ahí en lote. Columnas nuevas van en
   `audit.COLUMNS`, `SQLITE_SCHEMA`, `infra/postgres/init.sql` y `MIGRACIONES` (migración idempotente al arrancar).
-- **Interfaz de analistas**: `web/` (React + Vite + Tailwind, estilo *framed-sheet*; `npm run build` deja `web/dist`, que
+- **Interfaz de analistas**: `web/` (React + Vite + Tailwind, tema Wayfind de Hallmark: Chivo Mono, tokens en
+  `web/src/tokens.css`, sello y registro de excepciones al inicio de `app.css`; `npm run build` deja `web/dist`, que
   FastAPI sirve en `/app` con fallback a `index.html`). Sus datos salen de `/v1/analista/*` (`blindaje/api_analistas.py`):
   consultas en `blindaje/bitacora.py`, lógica de la cola (origen, prioridad, filtros) en `blindaje/cola.py`, nombres y valores
   legibles de variables en `blindaje/variables.py`. La identidad viaja en la cabecera `X-Analista` hasta cerrar D2-01.
-  Pruebas: `tests/test_api_analistas.py` (bitácora sintética) y `web/src/**/*.test.ts` (vitest). Las gráficas usan
-  `web/src/lib/charts.js` (de tasteskill) a través de `components/Grafica.tsx`; la SHAP es propia (`Contribuciones.tsx`).
+  Pruebas: `tests/test_api_analistas.py` (bitácora sintética) y `web/src/**/*.test.ts` (vitest). Las gráficas son SVG
+  propios (`components/Graficas.tsx`: `Barras`, `Linea`) y la SHAP es `Contribuciones.tsx`. Revisión de diseño:
+  `/hallmark audit web/src` (sloplint con `--scope app --render`).
 - **Origen de una detención** (`cola.origen`): «reglas» solo si el modelo la dejaba pasar (aprobar/desafiar); si el modelo
   ya la retenía y una regla la subió a rechazar, es «modelo y reglas».
 - **Lista restrictiva desde la interfaz:** solo entran destinos que cumplen `datos.LISTABLE_RE` (cuentas y comercios);

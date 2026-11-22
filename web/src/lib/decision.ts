@@ -17,7 +17,7 @@ export interface Borrador {
 /** Si el analista puede guardar, por qué no, y el texto del botón. El bloqueo de cuenta exige fraude y confirmación. */
 export function estadoDecision(b: Borrador): { puede: boolean; motivo: string | null; boton: string } {
   const motivo = !b.analista.trim()
-    ? "Escribe tu usuario de analista en la barra lateral."
+    ? "Escribe tu usuario de analista en la franja de arriba."
     : !b.etiqueta
       ? "Elige si la operación es legítima o fraude."
       : b.bloquear && b.etiqueta !== "fraude_confirmado"

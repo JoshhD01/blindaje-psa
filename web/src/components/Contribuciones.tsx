@@ -14,13 +14,13 @@ export function Contribuciones({ filas }: { filas: Fila[] }) {
     <div>
       <div className="mb-3 flex gap-5 small muted" aria-hidden>
         <span className="flex items-center gap-2">
-          <span style={{ width: 10, height: 10, borderRadius: 2, background: "var(--negative)" }} /> sube el riesgo
+          <span style={{ width: 10, height: 10, borderRadius: 0, background: "var(--color-accent-2)" }} /> sube el riesgo
         </span>
         <span className="flex items-center gap-2">
-          <span style={{ width: 10, height: 10, borderRadius: 2, background: "var(--positive)" }} /> baja el riesgo
+          <span style={{ width: 10, height: 10, borderRadius: 0, background: "var(--color-ink-2)" }} /> baja el riesgo
         </span>
       </div>
-      <ul className="grid" style={{ listStyle: "none", margin: 0, padding: 0, gap: 6 }}>
+      <ul className="grid" style={{ listStyle: "none", margin: 0, padding: 0, gap: 4 }}>
         {filas.map((f) => {
           const sube = f.contribucion > 0;
           const ancho = `${(50 * Math.abs(f.contribucion)) / max}%`;
@@ -30,17 +30,17 @@ export function Contribuciones({ filas }: { filas: Fila[] }) {
                 {f.etiqueta}
               </span>
               <span className="relative block" style={{ height: 14 }} aria-hidden>
-                <span className="absolute" style={{ left: "50%", top: -4, bottom: -4, width: 1, background: "var(--control)" }} />
+                <span className="absolute" style={{ left: "50%", top: -4, bottom: -4, width: 1, background: "var(--color-ink)" }} />
                 <span
                   className="absolute"
                   style={{
-                    top: 0, height: 14, borderRadius: 2, width: ancho,
-                    background: sube ? "var(--negative)" : "var(--positive)",
+                    top: 0, height: 14, borderRadius: 0, width: ancho,
+                    background: sube ? "var(--color-accent-2)" : "var(--color-ink-2)",
                     ...(sube ? { left: "50%" } : { right: "50%" }),
                   }}
                 />
               </span>
-              <span className="num text-right small" style={{ color: sube ? "var(--negative)" : "var(--positive)" }}>
+              <span className="num text-right small" style={{ color: "var(--color-ink)", fontWeight: sube ? 800 : 400 }}>
                 {sube ? "+" : "−"}
                 {decimal(Math.abs(f.contribucion), 2)}
               </span>

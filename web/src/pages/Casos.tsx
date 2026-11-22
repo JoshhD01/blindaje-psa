@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Ayuda, ErrorBloque, Esqueleto, PillDecision, nombreDecision } from "../components/Comunes";
 import { api, type FiltrosCola } from "../lib/api";
-import { fechaHora, miles, pesos, probabilidad } from "../lib/formato";
+import { fechaHora, miles, pesos, probabilidad, SIN_DATO } from "../lib/formato";
 import { usePreferencias } from "../lib/preferencias";
 
 const PAGINA = 50;
@@ -64,9 +64,9 @@ export function Casos() {
 
       <div className="conteos mb-5" role="group" aria-label="Filtrar por decisión">
         {tarjetas.map((t) => (
-          <button key={t.nombre} className="conteo" aria-pressed={decision === t.valor} onClick={() => cambiar("decision", t.valor)}>
+          <button key={t.nombre} type="button" className="conteo" aria-pressed={decision === t.valor} onClick={() => cambiar("decision", t.valor)}>
             <span className="etiqueta">{t.nombre}</span>
-            <span className="valor num">{t.n == null ? "—" : miles(t.n)}</span>
+            <span className="valor num">{t.n == null ? SIN_DATO : miles(t.n)}</span>
           </button>
         ))}
       </div>
@@ -74,11 +74,11 @@ export function Casos() {
       <div className="mb-5 flex flex-wrap items-end gap-4">
         <div className="campo" style={{ width: 260 }}>
           <label htmlFor="f-texto">Operación, cliente o destino</label>
-          <input id="f-texto" className="control" defaultValue={texto} placeholder="T00081518, C01020, EXT99413…" onKeyDown={(e) => e.key === "Enter" && cambiar("texto", (e.target as HTMLInputElement).value.trim())} onBlur={(e) => e.target.value.trim() !== texto && cambiar("texto", e.target.value.trim())} />
+          <input id="f-texto" name="texto" className="control" defaultValue={texto} placeholder="T00081518, C01020, EXT99413…" onKeyDown={(e) => e.key === "Enter" && cambiar("texto", (e.target as HTMLInputElement).value.trim())} onBlur={(e) => e.target.value.trim() !== texto && cambiar("texto", e.target.value.trim())} />
         </div>
         <div className="campo" style={{ width: 220 }}>
           <label htmlFor="f-tipo">Tipo de operación</label>
-          <select id="f-tipo" className="control" value={tipo} onChange={(e) => cambiar("tipo", e.target.value)}>
+          <select id="f-tipo" name="tipo" className="control" value={tipo} onChange={(e) => cambiar("tipo", e.target.value)}>
             <option value="">Todos</option>
             {(d?.tipos ?? []).map((t) => (
               <option key={t} value={t}>
@@ -91,7 +91,7 @@ export function Casos() {
           <label htmlFor="f-origen" className="flex items-center gap-1.5">
             Quién la detuvo
           </label>
-          <select id="f-origen" className="control" value={origen} onChange={(e) => cambiar("origen", e.target.value)}>
+          <select id="f-origen" name="origen" className="control" value={origen} onChange={(e) => cambiar("origen", e.target.value)}>
             <option value="todos">Modelo o reglas</option>
             {(d?.origenes ?? []).map((o) => (
               <option key={o} value={o}>
@@ -102,7 +102,7 @@ export function Casos() {
         </div>
         <div className="campo" style={{ width: 170 }}>
           <label htmlFor="f-monto">Monto mínimo (COP)</label>
-          <select id="f-monto" className="control" value={String(montoMin)} onChange={(e) => cambiar("monto_min", e.target.value)}>
+          <select id="f-monto" name="monto_min" className="control" value={String(montoMin)} onChange={(e) => cambiar("monto_min", e.target.value)}>
             {[0, 100_000, 500_000, 1_000_000, 2_000_000].map((m) => (
               <option key={m} value={m}>
                 {m ? pesos(m) : "Cualquiera"}
@@ -111,7 +111,7 @@ export function Casos() {
           </select>
         </div>
         {hayFiltros && (
-          <button className="btn texto" onClick={() => { setParams(decision ? { decision } : {}, { replace: true }); setMostrar(PAGINA); }}>
+          <button type="button" className="btn texto" onClick={() => { setParams(decision ? { decision } : {}, { replace: true }); setMostrar(PAGINA); }}>
             Quitar filtros
           </button>
         )}
@@ -120,11 +120,20 @@ export function Casos() {
 
       {q.isError && <ErrorBloque error={q.error} reintentar={() => q.refetch()} />}
       <div style={{ overflowX: "auto" }}>
-        <table className="tabla" style={{ minWidth: 980 }} aria-busy={q.isFetching}>
+        <table className="tabla fija fijar-primera" style={{ minWidth: 1040 }} aria-busy={q.isFetching}>
+          <colgroup>
+            <col style={{ width: 196 }} />
+            <col style={{ width: 196 }} />
+            <col />
+            <col style={{ width: 136 }} />
+            <col style={{ width: 104 }} />
+            <col style={{ width: 96 }} />
+            <col style={{ width: 108 }} />
+          </colgroup>
           <thead>
             <tr>
               <th>Operación</th>
-              <th>Cliente → destino</th>
+              <th>Cliente y destino</th>
               <th>Motivo principal</th>
               <th className="der">Monto</th>
               <th className="der">Riesgo</th>
@@ -151,20 +160,20 @@ export function Casos() {
                       {k.id_transaccion}
                     </Link>
                     <span className="linea2">
-                      {k.operacion} · {fechaHora(k.fecha_hora)}
+                      {fechaHora(k.fecha_hora)}
                     </span>
                   </div>
                 </td>
                 <td>
-                  <span className="id">{k.id_cliente}</span> <span className="muted">→</span> <span className="id">{k.id_destino}</span>
+                  <span className="id">{k.id_cliente}</span> <span className="muted" aria-label="hacia">→</span> <span className="id">{k.id_destino}</span>
                 </td>
-                <td style={{ maxWidth: 320 }}>
+                <td>
                   <div className="dos-lineas">
-                    <span className="recorta">{k.razones[0] ?? "—"}</span>
-                    <span className="linea2">{k.reglas.length ? `${k.reglas.length === 1 ? "1 regla" : `${k.reglas.length} reglas`} · ${k.origen}` : k.origen}</span>
+                    <span className="clamp" title={k.razones[0]}>{k.razones[0] ?? SIN_DATO}</span>
+                    <span className="linea2">{k.operacion}, {k.reglas.length ? `${k.origen} (${k.reglas.length === 1 ? "1 regla" : `${k.reglas.length} reglas`})` : k.origen}</span>
                   </div>
                 </td>
-                <td className="der num nowrap">{pesos(k.monto_cop)}</td>
+                <td className="der num nowrap monto">{pesos(k.monto_cop)}</td>
                 <td className="der num">{probabilidad(k.riesgo)}</td>
                 <td className="muted">{nombreDecision(k.nivel_modelo)}</td>
                 <td className="der">
@@ -184,7 +193,7 @@ export function Casos() {
       </div>
       {d && d.casos.length < d.total && (
         <div className="mt-4 flex justify-center">
-          <button className="btn" onClick={() => setMostrar((m) => m + PAGINA)} disabled={q.isFetching}>
+          <button type="button" className="btn" onClick={() => setMostrar((m) => m + PAGINA)} disabled={q.isFetching}>
             Mostrar {miles(Math.min(PAGINA, d.total - d.casos.length))} más
           </button>
         </div>

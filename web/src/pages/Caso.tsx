@@ -6,7 +6,7 @@ import { Ayuda, ErrorBloque, Esqueleto, Panel, PillDecision, PillEtiqueta, nombr
 import { Contribuciones } from "../components/Contribuciones";
 import { api, ErrorApi, type CasoDetalle, type Etiqueta } from "../lib/api";
 import { entraALista, estadoDecision } from "../lib/decision";
-import { conSigno, contar, decimal, fechaHora, marcaDeTiempo, miles, pesos, porcentaje, probabilidad } from "../lib/formato";
+import { conSigno, contar, decimal, fechaHora, marcaDeTiempo, miles, pesos, porcentaje, probabilidad, SIN_DATO } from "../lib/formato";
 import { usePreferencias } from "../lib/preferencias";
 
 const AYUDA_ORIGEN: Record<string, string> = {
@@ -18,9 +18,9 @@ const AYUDA_ORIGEN: Record<string, string> = {
 function Resumen({ c }: { c: CasoDetalle }) {
   const celdas: { nombre: string; valor: ReactNode; ayuda: string }[] = [
     { nombre: "Decisión final", valor: <PillDecision d={c.decision} />, ayuda: "Lo que el motor respondió antes de autorizar: gana lo más estricto entre el modelo y las reglas." },
-    { nombre: "Lo que decía el modelo", valor: <span className="cifra" style={{ fontSize: "1.25rem" }}>{nombreDecision(c.nivel_modelo)}</span>, ayuda: "La decisión del modelo antes de aplicar las reglas duras." },
+    { nombre: "Lo que decía el modelo", valor: <span className="cifra">{nombreDecision(c.nivel_modelo)}</span>, ayuda: "La decisión del modelo antes de aplicar las reglas duras." },
     { nombre: "Probabilidad de fraude", valor: <span className="cifra num">{probabilidad(c.puntaje)}</span>, ayuda: "Probabilidad calibrada con agosto. Una operación retenida puede tener una probabilidad baja: el umbral de retener se fija para detectar el máximo de fraude con al menos 55 % de precisión." },
-    { nombre: "Quién la detuvo", valor: <span className="cifra" style={{ fontSize: "1.25rem" }}>{c.origen ?? "—"}</span>, ayuda: c.origen ? AYUDA_ORIGEN[c.origen] ?? "" : "Solo aplica a operaciones retenidas o rechazadas." },
+    { nombre: "Quién la detuvo", valor: <span className="cifra">{c.origen ?? SIN_DATO}</span>, ayuda: c.origen ? AYUDA_ORIGEN[c.origen] ?? "" : "Solo aplica a operaciones retenidas o rechazadas." },
   ];
   return (
     <div className="franja cuatro">
@@ -44,7 +44,7 @@ function PorQue({ c }: { c: CasoDetalle }) {
     <div className="grid gap-6">
       <Resumen c={c} />
       <section>
-        <h2 className="mb-3 font-semibold" style={{ fontSize: "1.0625rem" }}>
+        <h2 className="mb-3" style={{ fontSize: "var(--text-section)" }}>
           Razones que se le muestran al equipo
         </h2>
         <ul className="lista grid gap-2">
@@ -54,7 +54,7 @@ function PorQue({ c }: { c: CasoDetalle }) {
         </ul>
       </section>
       <section>
-        <h2 className="mb-3 flex items-center gap-2 font-semibold" style={{ fontSize: "1.0625rem" }}>
+        <h2 className="mb-3 flex items-center gap-2" style={{ fontSize: "var(--text-section)" }}>
           Reglas duras activadas
           <Ayuda titulo="Reglas duras">Controles fijos que aplican siempre, aunque el modelo diga otra cosa. La precisión es la proporción de fraude real entre las operaciones que la regla detuvo en agosto.</Ayuda>
         </h2>
@@ -74,13 +74,13 @@ function PorQue({ c }: { c: CasoDetalle }) {
                   <td>
                     <div className="dos-lineas">
                       <span>{r.texto[0].toUpperCase() + r.texto.slice(1)}</span>
-                      <span className="linea2 id" style={{ fontSize: "0.8125rem" }}>
+                      <span className="linea2 id">
                         {r.id}
                       </span>
                     </div>
                   </td>
-                  <td className="muted">{r.accion ?? "—"}</td>
-                  <td className="der num">{r.precision_validacion == null ? "—" : probabilidad(r.precision_validacion)}</td>
+                  <td className="muted">{r.accion ?? SIN_DATO}</td>
+                  <td className="der num">{r.precision_validacion == null ? SIN_DATO : probabilidad(r.precision_validacion)}</td>
                 </tr>
               ))}
             </tbody>
@@ -91,7 +91,7 @@ function PorQue({ c }: { c: CasoDetalle }) {
         )}
       </section>
       <section>
-        <h2 className="mb-1 flex items-center gap-2 font-semibold" style={{ fontSize: "1.0625rem" }}>
+        <h2 className="mb-1 flex items-center gap-2" style={{ fontSize: "var(--text-section)" }}>
           Qué pesó en el modelo
           <Ayuda titulo="Contribuciones (SHAP)">
             Cuánto movió cada variable, con su valor en esta operación, la decisión del modelo. Se lee con el valor: «destino nuevo = no» en verde significa que el
@@ -102,8 +102,8 @@ function PorQue({ c }: { c: CasoDetalle }) {
         <Contribuciones filas={c.contribuciones} />
       </section>
       <p className="small muted">
-        Modelo {c.version_modelo} · reglas {c.version_reglas} · decidido en {decimal(c.latencia_ms, 1)} ms
-        {!c.reglas_ok && " · el motor de reglas no respondió: decidió solo el modelo"}
+        Modelo {c.version_modelo}, reglas {c.version_reglas}. Decidida en {decimal(c.latencia_ms, 1)} ms.
+        {!c.reglas_ok && " El motor de reglas no respondió: decidió solo el modelo."}
       </p>
     </div>
   );
@@ -120,7 +120,7 @@ function Variables({ c }: { c: CasoDetalle }) {
       </p>
       {[...grupos.entries()].map(([g, vs]) => (
         <section key={g}>
-          <h2 className="mb-2 font-semibold" style={{ fontSize: "1.0625rem" }}>
+          <h2 className="mb-2" style={{ fontSize: "var(--text-section)" }}>
             {g}
           </h2>
           <table className="tabla">
@@ -136,7 +136,7 @@ function Variables({ c }: { c: CasoDetalle }) {
                 <tr key={v.variable} style={{ cursor: "default" }}>
                   <td>{v.nombre}</td>
                   <td className="der num">{v.valor}</td>
-                  <td className="der num" style={{ color: Math.abs(v.contribucion) >= 0.5 ? (v.contribucion > 0 ? "var(--negative)" : "var(--positive)") : "var(--muted)" }}>
+                  <td className="der num" style={{ color: Math.abs(v.contribucion) >= 0.5 ? (v.contribucion > 0 ? "var(--color-amber-ink)" : "var(--color-ink)") : "var(--color-muted)", fontWeight: Math.abs(v.contribucion) >= 0.5 ? 800 : 400 }}>
                     {v.contribucion ? conSigno(v.contribucion, (n) => decimal(n, 2)) : "0"}
                   </td>
                 </tr>
@@ -159,7 +159,7 @@ function Historial({ c }: { c: CasoDetalle }) {
           <div className="flex items-center gap-3">
             <PillEtiqueta e={r.etiqueta} bloqueo={r.bloqueo_cuenta} />
             <span className="muted small">
-              {r.analista} · {marcaDeTiempo(r.creado_en)}
+              {r.analista}, {marcaDeTiempo(r.creado_en)}
             </span>
           </div>
           {r.nota && <p>{r.nota}</p>}
@@ -189,7 +189,7 @@ function Decidir({ c }: { c: CasoDetalle }) {
 
   if (!c.revisable)
     return (
-      <Panel titulo="Decisión del analista">
+      <Panel tarjeta titulo="Decisión del analista">
         <p className="muted">Esta operación fue {nombreDecision(c.decision).toLowerCase()} por el motor: no llega a la cola y no requiere revisión.</p>
       </Panel>
     );
@@ -197,10 +197,10 @@ function Decidir({ c }: { c: CasoDetalle }) {
   if (c.revisiones.length || m.isSuccess) {
     const proximo = siguiente.data?.casos.find((k) => k.id_transaccion !== c.id_transaccion);
     return (
-      <Panel titulo="Decisión del analista">
+      <Panel tarjeta titulo="Decisión del analista">
         <div className="grid gap-3">
           <p className="flex items-center gap-2">
-            <CheckCircle2 size={18} style={{ color: "var(--positive)" }} aria-hidden />
+            <CheckCircle2 size={18} style={{ color: "var(--color-accent)" }} aria-hidden />
             {m.isSuccess ? "Revisión guardada." : "Este caso ya fue revisado."}
           </p>
           {m.data?.destino_en_lista && (
@@ -216,7 +216,7 @@ function Decidir({ c }: { c: CasoDetalle }) {
           {!m.isSuccess && <Historial c={c} />}
           <div className="flex flex-wrap gap-2 pt-1">
             {proximo && (
-              <button className="btn primario" onClick={() => navegar(`/casos/${proximo.id_transaccion}`)}>
+              <button type="button" className="btn primario" onClick={() => navegar(`/casos/${proximo.id_transaccion}`)}>
                 Siguiente caso
               </button>
             )}
@@ -234,7 +234,7 @@ function Decidir({ c }: { c: CasoDetalle }) {
   const error = m.error instanceof ErrorApi ? m.error.message : m.error ? String(m.error) : null;
 
   return (
-    <Panel titulo="Decisión del analista">
+    <Panel tarjeta titulo="Decisión del analista">
       <fieldset className="grid gap-3" style={{ border: 0, margin: 0, padding: 0 }}>
         <legend className="mb-2 muted">¿Qué encontraste al revisar?</legend>
         <label className="check">
@@ -277,14 +277,14 @@ function Decidir({ c }: { c: CasoDetalle }) {
         )}
         <div className="campo mt-1">
           <label htmlFor="nota">Nota para el equipo (opcional)</label>
-          <textarea id="nota" className="control" maxLength={500} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Qué verificaste y con quién" />
+          <textarea id="nota" name="nota" className="control" maxLength={500} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Qué verificaste y con quién" />
         </div>
         {error && (
-          <p role="alert" style={{ color: "var(--negative)" }}>
+          <p role="alert" style={{ color: "var(--color-error)", fontWeight: 500 }}>
             {error}
           </p>
         )}
-        <button className="btn primario" disabled={!puede || m.isPending} onClick={() => m.mutate()} aria-describedby={motivo ? "motivo" : undefined}>
+        <button type="button" className="btn primario" disabled={!puede || m.isPending} onClick={() => m.mutate()} aria-describedby={motivo ? "motivo" : undefined}>
           {m.isPending ? "Guardando…" : texto}
         </button>
         {motivo && (
@@ -316,7 +316,7 @@ export function Caso() {
         <div>
           <h1 className="flex flex-wrap items-center gap-3">
             <span>
-              Operación <span className="id" style={{ fontSize: "1.25rem" }}>{id.toUpperCase()}</span>
+              Operación {id.toUpperCase()}
             </span>
             {c && <PillDecision d={c.decision} />}
           </h1>
@@ -324,7 +324,7 @@ export function Caso() {
             {c ? (
               <>
                 {c.operacion} de <span className="num">{pesos(c.monto_cop)}</span> del cliente <span className="id">{c.id_cliente}</span> a{" "}
-                <span className="id">{c.id_destino}</span> · {fechaHora(c.fecha_hora)}
+                <span className="id">{c.id_destino}</span>, {fechaHora(c.fecha_hora)}
               </>
             ) : q.isError ? (
               ""
@@ -345,7 +345,7 @@ export function Caso() {
                 ["variables", `Todas las variables (${miles(c.variables.length)})`],
                 ["historial", `Historial${c.revisiones.length ? ` (${c.revisiones.length})` : ""}`],
               ] as const).map(([k, t]) => (
-                <button key={k} role="tab" aria-selected={pestana === k} onClick={() => setPestana(k)}>
+                <button key={k} type="button" role="tab" aria-selected={pestana === k} onClick={() => setPestana(k)}>
                   {t}
                 </button>
               ))}
@@ -356,10 +356,10 @@ export function Caso() {
               {pestana === "historial" && <Historial c={c} />}
             </div>
           </div>
-          <aside className="grid gap-4" style={{ position: "sticky", top: 16 }}>
+          <aside className="grid gap-8" style={{ position: "sticky", top: 96 }}>
             <Decidir c={c} />
             <Panel titulo="Datos de la operación">
-              <dl className="grid gap-2" style={{ margin: 0, gridTemplateColumns: "auto 1fr" }}>
+              <dl className="dl-filas">
                 {[
                   ["Monto", pesos(c.monto_cop)],
                   ["Tipo", c.operacion],
@@ -369,9 +369,9 @@ export function Caso() {
                   ["Riesgo para ordenar", porcentaje(c.riesgo * 100)],
                   ["Reglas activadas", contar(c.reglas.length, "regla")],
                 ].map(([k, v]) => (
-                  <div key={k} className="contents">
-                    <dt className="muted">{k}</dt>
-                    <dd className={`m-0 text-right ${k === "Cliente" || k === "Destino" ? "id" : "num"}`}>{v}</dd>
+                  <div key={k}>
+                    <dt>{k}</dt>
+                    <dd className={k === "Cliente" || k === "Destino" ? "id" : "num"}>{v}</dd>
                   </div>
                 ))}
               </dl>

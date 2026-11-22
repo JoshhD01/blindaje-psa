@@ -5,7 +5,7 @@ import type { Decision, Etiqueta } from "../lib/api";
 const NOMBRE_DECISION: Record<Decision, string> = { aprobar: "Aprobar", desafiar: "Desafiar", retener: "Retener", rechazar: "Rechazar" };
 
 export function PillDecision({ d }: { d: Decision | null }) {
-  if (!d) return <span className="muted">—</span>;
+  if (!d) return <span className="muted">sin dato</span>;
   return <span className={`pill ${d}`}>{NOMBRE_DECISION[d]}</span>;
 }
 
@@ -60,7 +60,7 @@ export function ErrorBloque({ error, reintentar }: { error: unknown; reintentar?
       <AlertCircle aria-hidden />
       <span>No se pudo cargar: {msg}.</span>
       {reintentar && (
-        <button className="btn texto" onClick={reintentar}>
+        <button type="button" className="btn texto" onClick={reintentar}>
           Reintentar
         </button>
       )}
@@ -73,9 +73,10 @@ export function Esqueleto({ ancho = "100%", alto = 16 }: { ancho?: number | stri
   return <span className="esqueleto" style={{ display: "block", width: ancho, height: alto }} aria-hidden />;
 }
 
-export function Panel({ titulo, der, children, className = "", cuerpo = true }: { titulo: ReactNode; der?: ReactNode; children: ReactNode; className?: string; cuerpo?: boolean }) {
+/** Una sección con su regla de tinta encima. `tarjeta` la convierte en la única caja con borde de la pantalla. */
+export function Panel({ titulo, der, children, className = "", cuerpo = true, tarjeta = false }: { titulo: ReactNode; der?: ReactNode; children: ReactNode; className?: string; cuerpo?: boolean; tarjeta?: boolean }) {
   return (
-    <section className={`panel ${className}`}>
+    <section className={`panel ${tarjeta ? "tarjeta" : ""} ${className}`}>
       <header>
         <h2>{titulo}</h2>
         {der && <div className="der">{der}</div>}

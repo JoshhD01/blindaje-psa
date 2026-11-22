@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { ErrorBloque, PillEtiqueta } from "../components/Comunes";
 import { api } from "../lib/api";
-import { fechaHora, marcaDeTiempo, miles, pesos } from "../lib/formato";
+import { fechaHora, marcaDeTiempo, miles, pesos, SIN_DATO } from "../lib/formato";
 import { usePreferencias } from "../lib/preferencias";
 
 export function Revisados() {
@@ -21,7 +21,7 @@ export function Revisados() {
       </div>
       {q.isError && <ErrorBloque error={q.error} reintentar={() => q.refetch()} />}
       <div style={{ overflowX: "auto" }}>
-        <table className="tabla" style={{ minWidth: 860 }}>
+        <table className="tabla fijar-primera" style={{ minWidth: 860 }}>
           <thead>
             <tr>
               <th>Operación</th>
@@ -40,7 +40,7 @@ export function Revisados() {
                       {r.id_transaccion}
                     </Link>
                     <span className="linea2">
-                      {r.operacion} · {fechaHora(r.fecha_hora)}
+                      {r.operacion}, {fechaHora(r.fecha_hora)}
                     </span>
                   </div>
                 </td>
@@ -54,9 +54,9 @@ export function Revisados() {
                   </div>
                 </td>
                 <td className="recorta muted" style={{ maxWidth: 280 }}>
-                  {r.nota ?? "—"}
+                  {r.nota ?? SIN_DATO}
                 </td>
-                <td className="der num">{pesos(r.monto_cop)}</td>
+                <td className="der num monto">{pesos(r.monto_cop)}</td>
               </tr>
             ))}
             {q.data && filas.length === 0 && (

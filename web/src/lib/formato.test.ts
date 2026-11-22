@@ -21,8 +21,8 @@ describe("formatos es-CO", () => {
   });
 
   it("un valor que falta es una raya, un cero es un cero", () => {
-    expect(miles(null)).toBe("—");
-    expect(porcentaje(undefined)).toBe("—");
+    expect(miles(null)).toBe("sin dato");
+    expect(porcentaje(undefined)).toBe("sin dato");
     expect(miles(0)).toBe("0");
   });
 
@@ -35,7 +35,7 @@ describe("formatos es-CO", () => {
   it("fechas legibles", () => {
     expect(fechaHora("2026-09-03 20:08:11")).toBe("3 sep 2026, 20:08");
     expect(diaCorto("2026-10-31")).toBe("31 oct");
-    expect(fechaHora(null)).toBe("—");
+    expect(fechaHora(null)).toBe("sin dato");
   });
 
   it("plurales", () => {
