@@ -12,6 +12,7 @@ import pandas as pd
 
 from blindaje.audit import SqliteSink
 from blindaje.bitacora import Bitacora
+from blindaje.cola import filtro_sql_pruebas
 
 
 def _json(v) -> str:
@@ -125,3 +126,52 @@ class Administracion(Bitacora):
         """Deshace el cierre si aplicar la solicitud falló (p. ej. la configuración cambió mientras tanto)."""
         self._cambiar("UPDATE solicitudes SET estado = 'pendiente', resuelto_por = NULL, resuelto_en = NULL, "
                       "comentario = NULL WHERE id = ? AND estado = 'aprobada'", (id_,))
+
+    # ───────────── equipo de analistas ─────────────
+
+    def revisiones_por_analista(self, incluir_pruebas: bool = False) -> list[dict]:
+        filtro, params = filtro_sql_pruebas("e.id_transaccion", incluir_pruebas)
+        df = self._consulta("SELECT e.analista, e.etiqueta, e.bloqueo_cuenta, e.creado_en AS revisado_en, "
+                            "d.creado_en AS decidido_en FROM etiquetas e "
+                            "JOIN decisiones d ON d.id_transaccion = e.id_transaccion WHERE 1=1" + filtro, params)
+        out = []
+        for analista, g in df.groupby("analista"):
+            espera = (g["revisado_en"] - g["decidido_en"])[g["decidido_en"] > 0] / 60
+            out.append({"analista": analista, "revisados": int(len(g)),
+                        "fraude_confirmado": int((g["etiqueta"] == "fraude_confirmado").sum()),
+                        "legitima": int((g["etiqueta"] == "legitima").sum()),
+                        "bloqueos": int(g["bloqueo_cuenta"].fillna(0).astype(int).sum()),
+                        "mediana_min": round(float(espera.clip(lower=0).median()), 1) if len(espera) else None,
+                        "ultima": float(g["revisado_en"].max())})
+        return sorted(out, key=lambda a: -a["revisados"])
+
+    def pendientes_con_tiempo(self, incluir_pruebas: bool = False) -> pd.DataFrame:
+        filtro, params = filtro_sql_pruebas("d.id_transaccion", incluir_pruebas)
+        return self._consulta(
+            "SELECT d.id_transaccion, d.fecha_hora, d.creado_en, a.analista AS asignado_a FROM decisiones d "
+            "LEFT JOIN etiquetas e ON e.id_transaccion = d.id_transaccion "
+            "LEFT JOIN asignaciones a ON a.id_transaccion = d.id_transaccion "
+            "WHERE d.decision IN ('retener', 'rechazar') AND e.id IS NULL" + filtro, params)
+
+    def asignar(self, ids: list[str], analista: str, quien: str) -> None:
+        ahora = time.time()
+        for id_ in ids:
+            self._cambiar("DELETE FROM asignaciones WHERE id_transaccion = ?", (id_,))
+            self._cambiar("INSERT INTO asignaciones (id_transaccion, analista, asignado_por, creado_en) "
+                          "VALUES (?, ?, ?, ?)", (id_, analista, quien, ahora))
+
+    def desasignar(self, id_: str) -> bool:
+        return self._cambiar("DELETE FROM asignaciones WHERE id_transaccion = ?", (id_,)) == 1
+
+    # ───────────── bloqueos de cuenta ─────────────
+
+    def bloqueos(self, incluir_pruebas: bool = False) -> list[dict]:
+        filtro, params = filtro_sql_pruebas("e.id_transaccion", incluir_pruebas)
+        return self._filas(
+            "SELECT e.id_transaccion, e.analista, e.nota, e.creado_en, d.id_cliente, d.id_destino, d.monto_cop, "
+            "d.fecha_hora, d.tipo_operacion FROM etiquetas e JOIN decisiones d ON d.id_transaccion = e.id_transaccion "
+            "WHERE e.bloqueo_cuenta = 1" + filtro + " ORDER BY e.creado_en DESC", params)
+
+    def devolver(self, id_transaccion: str, quien: str, comentario: str) -> int:
+        return self._insertar("INSERT INTO devoluciones (id_transaccion, admin, comentario, creado_en) VALUES (?, ?, ?, ?)",
+                              (id_transaccion, quien, comentario, time.time()))

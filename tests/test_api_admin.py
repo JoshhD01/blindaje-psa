@@ -340,3 +340,66 @@ def test_lista_vence_sola(cliente):
     api.app.state.lista.vencer()
     assert "COM888" not in api.app.state.engine.store.lista
     assert cliente.get("/v1/admin/lista").json()["retirados"][0]["quitado_por"] == "sistema"
+
+
+# ───────────── equipo, asignaciones y bloqueos devueltos ─────────────
+
+def revisar(c, caso, analista, **kw):
+    cuerpo = {"etiqueta": "fraude_confirmado", "confirmacion": True, **kw}
+    return c.post(f"/v1/analista/casos/{caso}/revision", json=cuerpo, headers={"X-Analista": analista, "X-Admin": ""})
+
+
+def test_equipo_metricas_y_asignacion(cliente):
+    revisar(cliente, "T-REGLA", "luis", bloquear_cuenta=True)
+    e = cliente.get("/v1/admin/equipo").json()
+    assert e["analistas"][0]["analista"] == "luis" and e["analistas"][0]["bloqueos"] == 1
+    assert e["pendientes"]["total"] == 2 and e["pendientes"]["sin_asignar"] == 2
+    assert sum(e["pendientes"]["por_hora"]) == 2
+    assert {c["id_transaccion"] for c in e["cola"]} == {"T-MODELO", "T-CAJERO"}
+
+    r = cliente.post("/v1/admin/asignaciones", json={"ids": ["t-modelo", "T-REGLA"], "analista": "eva"})
+    assert r.json() == {"asignados": ["T-MODELO"], "omitidos": ["T-REGLA"], "analista": "eva"}   # T-REGLA ya se revisó
+    e = cliente.get("/v1/admin/equipo").json()
+    assert e["pendientes"]["sin_asignar"] == 1
+    assert next(a for a in e["analistas"] if a["analista"] == "eva")["asignados_pendientes"] == 1
+
+    # El analista ve su asignación y puede filtrar
+    cola = cliente.get("/v1/analista/casos", params={"asignados": True}, headers={"X-Analista": "eva"}).json()
+    assert cola["asignados_a_mi"] == 1 and [c["id_transaccion"] for c in cola["casos"]] == ["T-MODELO"]
+    assert cola["casos"][0]["asignado_a"] == "eva"
+    assert cliente.get("/v1/analista/casos/T-MODELO").json()["asignado_a"] == "eva"
+    # Asignación blanda: otro analista igual puede revisarlo
+    assert revisar(cliente, "T-MODELO", "luis").status_code == 200
+
+    assert cliente.post("/v1/admin/asignaciones", json={"ids": ["T-REGLA"], "analista": "eva"}).status_code == 422
+    assert cliente.delete("/v1/admin/asignaciones/T-CAJERO").status_code == 404
+
+
+def test_bloqueo_devuelto_lo_resuelve_otro_analista(cliente):
+    revisar(cliente, "T-REGLA", "luis", bloquear_cuenta=True, nota="no contesta")
+    b = cliente.get("/v1/admin/bloqueos").json()
+    assert b["vigentes"][0]["id_transaccion"] == "T-REGLA" and b["vigentes"][0]["devolucion"] is None
+
+    assert cliente.post("/v1/admin/bloqueos/T-MODELO/devolver", json={"comentario": "no tiene bloqueo"}).status_code == 404
+    ok = cliente.post("/v1/admin/bloqueos/T-REGLA/devolver", json={"comentario": "el cliente llamó y lo explicó"})
+    assert ok.status_code == 200
+    assert cliente.post("/v1/admin/bloqueos/T-REGLA/devolver", json={"comentario": "otra vez lo mismo"}).status_code == 409
+
+    cola = cliente.get("/v1/analista/casos", headers={"X-Analista": "eva"}).json()
+    assert cola["bloqueos_devueltos"][0]["analista_bloqueo"] == "luis"
+
+    url = "/v1/analista/casos/T-REGLA/bloqueo"
+    mismo = cliente.post(url, json={"accion": "revertir", "nota": "me equivoqué"}, headers={"X-Analista": "luis", "X-Admin": ""})
+    assert mismo.status_code == 409
+    admin = cliente.post(url, json={"accion": "revertir", "nota": "lo hago yo"}, headers={"X-Analista": "ana", "X-Admin": "ana"})
+    assert admin.status_code == 403
+    r = cliente.post(url, json={"accion": "revertir", "nota": "verificado con el cliente"}, headers={"X-Analista": "eva", "X-Admin": ""})
+    assert r.status_code == 200 and r.json()["resultado"] == "revertido"
+    assert cliente.post(url, json={"accion": "mantener", "nota": "ya no aplica"}, headers={"X-Analista": "eva", "X-Admin": ""}).status_code == 409
+
+    b = cliente.get("/v1/admin/bloqueos").json()
+    assert b["vigentes"] == [] and b["devoluciones"][0]["resultado"] == "revertido"
+    detalle = cliente.get("/v1/analista/casos/T-REGLA").json()
+    assert detalle["revisiones"][0]["bloqueo_cuenta"] is False and detalle["devoluciones"][0]["resuelto_por"] == "eva"
+    acciones = [a["accion"] for a in cliente.get("/v1/admin/auditoria").json()["registros"]]
+    assert acciones[:2] == ["revertir_bloqueo", "devolver_bloqueo"]

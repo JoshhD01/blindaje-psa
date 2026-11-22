@@ -169,6 +169,48 @@ function Historial({ c }: { c: CasoDetalle }) {
   );
 }
 
+/** Un bloqueo que la administración devolvió: lo revierte o lo mantiene un analista distinto al que bloqueó. */
+function BloqueoDevuelto({ c }: { c: CasoDetalle }) {
+  const { analista } = usePreferencias();
+  const cliente = useQueryClient();
+  const [nota, setNota] = useState("");
+  const abierta = c.devoluciones.find((d) => !d.resuelto_en);
+  const m = useMutation({
+    mutationFn: (accion: "revertir" | "mantener") => api.resolverBloqueo(c.id_transaccion, accion, nota),
+    onSuccess: () => cliente.invalidateQueries(),
+  });
+  if (!abierta) return null;
+  const mismo = abierta.analista_bloqueo === analista;
+  const error = m.error instanceof ErrorApi ? m.error.message : m.error ? String(m.error) : null;
+  return (
+    <Panel tarjeta titulo="Bloqueo devuelto a revisión">
+      <div className="grid gap-3">
+        <p>
+          {abierta.admin} devolvió el bloqueo de la cuenta <span className="id">{c.id_cliente}</span> que hizo {abierta.analista_bloqueo}: {abierta.comentario}
+        </p>
+        <div className="campo">
+          <label htmlFor="nota-bloqueo">Qué verificaste</label>
+          <textarea id="nota-bloqueo" name="nota-bloqueo" className="control" maxLength={500} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Con quién hablaste y qué evidencia viste" />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn primario" disabled={mismo || nota.trim().length < 5 || m.isPending} onClick={() => m.mutate("revertir")}>
+            Desbloquear la cuenta
+          </button>
+          <button type="button" className="btn" disabled={mismo || nota.trim().length < 5 || m.isPending} onClick={() => m.mutate("mantener")}>
+            Mantener el bloqueo
+          </button>
+        </div>
+        {mismo && <p className="small muted">Tú bloqueaste esta cuenta: la revisión la hace otro analista.</p>}
+        {error && (
+          <p role="alert" className="error-linea">
+            {error}
+          </p>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
 function Decidir({ c }: { c: CasoDetalle }) {
   const { analista } = usePreferencias();
   const cliente = useQueryClient();
@@ -357,6 +399,7 @@ export function Caso() {
             </div>
           </div>
           <aside className="grid gap-8" style={{ position: "sticky", top: 96 }}>
+            <BloqueoDevuelto c={c} />
             <Decidir c={c} />
             <Panel titulo="Datos de la operación">
               <dl className="dl-filas">
@@ -368,6 +411,7 @@ export function Caso() {
                   ["Fecha", fechaHora(c.fecha_hora)],
                   ["Riesgo para ordenar", porcentaje(c.riesgo * 100)],
                   ["Reglas activadas", contar(c.reglas.length, "regla")],
+                  ...(c.asignado_a ? [["Asignado a", c.asignado_a]] : []),
                 ].map(([k, v]) => (
                   <div key={k}>
                     <dt>{k}</dt>

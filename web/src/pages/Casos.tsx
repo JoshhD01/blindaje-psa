@@ -14,7 +14,7 @@ const NOMBRE_TIPO: Record<string, string> = {
 };
 
 export function Casos() {
-  const { incluirPruebas } = usePreferencias();
+  const { incluirPruebas, analista } = usePreferencias();
   const [params, setParams] = useSearchParams();
   const navegar = useNavigate();
   const [mostrar, setMostrar] = useState(PAGINA);
@@ -24,10 +24,11 @@ export function Casos() {
   const origen = params.get("origen") ?? "todos";
   const texto = params.get("texto") ?? "";
   const montoMin = Number(params.get("monto_min") ?? 0) || 0;
+  const asignados = params.get("asignados") === "1";
 
   const cambiar = (clave: string, valor: string) => {
     const p = new URLSearchParams(params);
-    if (!valor || valor === "todos" || valor === "0") p.delete(clave);
+    if (!valor || valor === "todos" || valor === "0" || valor === "no") p.delete(clave);
     else p.set(clave, valor);
     setParams(p, { replace: true });
     setMostrar(PAGINA);
@@ -35,11 +36,13 @@ export function Casos() {
 
   const filtros: FiltrosCola = {
     decision: decision ? [decision] : [], tipo: tipo ? [tipo] : [], origen, texto, monto_min: montoMin,
-    incluir_pruebas: incluirPruebas, limite: mostrar,
+    incluir_pruebas: incluirPruebas, limite: mostrar, asignados: asignados || undefined,
   };
-  const q = useQuery({ queryKey: ["casos", filtros], queryFn: () => api.casos(filtros), placeholderData: keepPreviousData });
+  // La cola depende de quién pregunta (asignados a mí): el analista va en la clave
+  const q = useQuery({ queryKey: ["casos", filtros, analista], queryFn: () => api.casos(filtros), placeholderData: keepPreviousData });
   const d = q.data;
-  const hayFiltros = Boolean(tipo || texto || montoMin || origen !== "todos");
+  const hayFiltros = Boolean(tipo || texto || montoMin || origen !== "todos" || asignados);
+  const devueltos = d?.bloqueos_devueltos ?? [];
 
   const tarjetas = [
     { valor: "", nombre: "Todos los pendientes", n: d?.conteos.todos },
@@ -61,6 +64,27 @@ export function Casos() {
           </p>
         </div>
       </div>
+
+      {devueltos.length > 0 && (
+        <section className="banda-campana" aria-label="Bloqueos devueltos a revisión">
+          <div>
+            <strong>La administración devolvió {devueltos.length === 1 ? "un bloqueo de cuenta" : `${miles(devueltos.length)} bloqueos de cuenta`} a revisión</strong>
+            <p className="small">
+              Lo revisa un analista distinto al que bloqueó:{" "}
+              {devueltos.map((v, i) => (
+                <span key={v.id}>
+                  {i > 0 && ", "}
+                  <Link to={`/casos/${v.id_transaccion}`} className="id">
+                    {v.id_transaccion}
+                  </Link>{" "}
+                  (bloqueó {v.analista_bloqueo})
+                </span>
+              ))}
+              .
+            </p>
+          </div>
+        </section>
+      )}
 
       <div className="conteos mb-5" role="group" aria-label="Filtrar por decisión">
         {tarjetas.map((t) => (
@@ -110,6 +134,10 @@ export function Casos() {
             ))}
           </select>
         </div>
+        <label className="check" style={{ alignSelf: "center" }}>
+          <input type="checkbox" name="asignados" checked={asignados} disabled={!analista} onChange={(e) => cambiar("asignados", e.target.checked ? "1" : "no")} />
+          <span>Solo asignados a mí{d ? ` (${miles(d.asignados_a_mi)})` : ""}</span>
+        </label>
         {hayFiltros && (
           <button type="button" className="btn texto" onClick={() => { setParams(decision ? { decision } : {}, { replace: true }); setMostrar(PAGINA); }}>
             Quitar filtros
@@ -161,6 +189,7 @@ export function Casos() {
                     </Link>
                     <span className="linea2">
                       {fechaHora(k.fecha_hora)}
+                      {k.asignado_a ? `, asignado a ${k.asignado_a}` : ""}
                     </span>
                   </div>
                 </td>

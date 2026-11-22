@@ -19,6 +19,7 @@ export interface CasoResumen {
   origen: string;
   razones: string[];
   reglas: string[];
+  asignado_a?: string | null;
 }
 
 export type PeriodoId = "hoy" | "semana" | "mes" | "todo";
@@ -104,6 +105,24 @@ export interface Cola {
   origenes: string[];
   tipos: string[];
   casos: CasoResumen[];
+  asignados_a_mi: number;
+  bloqueos_devueltos: BloqueoDevuelto[];
+}
+
+/** Un bloqueo de cuenta que la administración devolvió a revisión (lo resuelve otro analista). */
+export interface BloqueoDevuelto {
+  id: number;
+  id_transaccion: string;
+  admin: string;
+  comentario: string;
+  creado_en: number;
+  resuelto_por: string | null;
+  resuelto_en: number | null;
+  resultado: "revertido" | "mantenido" | null;
+  nota: string | null;
+  analista_bloqueo: string;
+  id_cliente: string;
+  monto_cop: number;
 }
 
 export interface Revision {
@@ -137,6 +156,8 @@ export interface CasoDetalle {
   version_reglas: string;
   reglas_ok: boolean;
   latencia_ms: number;
+  asignado_a: string | null;
+  devoluciones: BloqueoDevuelto[];
 }
 
 export interface Revisado {
@@ -171,6 +192,7 @@ export interface FiltrosCola {
   incluir_pruebas?: boolean;
   limite?: number;
   desde?: number;
+  asignados?: boolean;
 }
 
 const CLAVE_ANALISTA = "blindaje.analista";
@@ -262,4 +284,6 @@ export const api = {
   revisados: (incluirPruebas: boolean) =>
     pedir<{ total: number; revisados: Revisado[] }>(`/v1/analista/revisados${consulta({ incluir_pruebas: incluirPruebas })}`),
   glosario: () => pedir<Glosario>("/v1/analista/glosario"),
+  resolverBloqueo: (id: string, accion: "revertir" | "mantener", nota: string) =>
+    pedir<{ resultado: string }>(`/v1/analista/casos/${encodeURIComponent(id)}/bloqueo`, { method: "POST", body: JSON.stringify({ accion, nota }) }),
 };

@@ -31,6 +31,14 @@ class CasoNoRevisable(ValueError):
     pass
 
 
+class SinDevolucion(LookupError):
+    pass
+
+
+class MismoAnalista(PermissionError):
+    pass
+
+
 class Bitacora:
     def __init__(self, sink):
         self.sink = sink
@@ -122,6 +130,53 @@ class Bitacora:
             + " ORDER BY e.creado_en DESC", params)
         df = df.head(limite)
         return [{**r, "bloqueo_cuenta": bool(r["bloqueo_cuenta"])} for r in df.to_dict("records")]
+
+    # ───────────── asignaciones y bloqueos devueltos (los crea la administración) ─────────────
+
+    def asignaciones(self) -> dict[str, str]:
+        df = self._consulta("SELECT id_transaccion, analista FROM asignaciones")
+        return dict(zip(df["id_transaccion"], df["analista"], strict=True))
+
+    def devoluciones(self, abiertas: bool = True, id_transaccion: str | None = None) -> list[dict]:
+        """Bloqueos que la administración devolvió a revisión, con quién bloqueó y los datos del caso."""
+        sql = ("SELECT dv.id, dv.id_transaccion, dv.admin, dv.comentario, dv.creado_en, dv.resuelto_por, "
+               "dv.resuelto_en, dv.resultado, dv.nota, e.analista AS analista_bloqueo, e.nota AS nota_bloqueo, "
+               "d.id_cliente, d.id_destino, d.monto_cop, d.fecha_hora, d.tipo_operacion FROM devoluciones dv "
+               "JOIN etiquetas e ON e.id_transaccion = dv.id_transaccion "
+               "JOIN decisiones d ON d.id_transaccion = dv.id_transaccion WHERE 1=1")
+        params: list = []
+        if abiertas:
+            sql += " AND dv.resuelto_en IS NULL"
+        if id_transaccion:
+            sql += " AND dv.id_transaccion = ?"
+            params.append(id_transaccion)
+        df = self._consulta(sql + " ORDER BY dv.creado_en DESC", tuple(params))
+        return [{k: (None if isinstance(v, float) and v != v else v) for k, v in r.items()}
+                for r in df.to_dict("records")]
+
+    def resolver_bloqueo(self, id_transaccion: str, analista: str, accion: str, nota: str | None) -> dict:
+        """Un analista distinto al que bloqueó revierte o mantiene un bloqueo devuelto por la administración."""
+        abiertas = self.devoluciones(True, id_transaccion)
+        if not abiertas:
+            raise SinDevolucion(id_transaccion)
+        dv = abiertas[0]
+        if dv["analista_bloqueo"] == analista:
+            raise MismoAnalista("Lo revisa un analista distinto al que bloqueó la cuenta")
+        con = self.sink.connect()
+        try:
+            cur = con.cursor()
+            cur.execute(("UPDATE devoluciones SET resuelto_por = ?, resuelto_en = ?, resultado = ?, nota = ? "
+                         "WHERE id = ? AND resuelto_en IS NULL").replace("?", self.ph),
+                        (analista, time.time(), accion, (nota or "").strip() or None, dv["id"]))
+            if cur.rowcount != 1:
+                raise SinDevolucion(id_transaccion)
+            if accion == "revertido":
+                cur.execute("UPDATE etiquetas SET bloqueo_cuenta = 0 WHERE id_transaccion = ?".replace("?", self.ph),
+                            (id_transaccion,))
+            con.commit()
+        finally:
+            con.close()
+        return dv
 
     # ───────────── datos para las métricas por periodo (blindaje/metricas.py) ─────────────
 

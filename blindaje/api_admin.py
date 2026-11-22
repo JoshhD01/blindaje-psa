@@ -17,7 +17,8 @@ from pydantic import BaseModel, Field
 
 from blindaje import config, simulacion
 from blindaje.administracion import Administracion
-from blindaje.cola import precision_reglas
+from blindaje.api_analistas import _cola, _resumen_caso
+from blindaje.cola import OPERACIONES, precision_reglas
 from blindaje.configuracion import (
     CAMPANA_MAX_H,
     CONJUNTOS,
@@ -340,3 +341,93 @@ def proponer_quitar(q: QuitarLista, lst: ListaDep, adm: AdmDep, quien: AdminDep)
     id_ = adm.proponer("quitar_lista", destino, {"destino": destino}, q.justificacion.strip(), quien)
     adm.auditar(quien, "proponer_quitar_lista", destino, {"solicitud": id_})
     return adm.solicitud(id_)
+
+
+# ───────────── equipo de analistas ─────────────
+
+TRAMOS = [("menos de 1 h", 0, 1), ("1 a 6 h", 1, 6), ("6 a 24 h", 6, 24), ("más de 24 h", 24, None)]
+
+
+class Asignacion(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=200)
+    analista: str = Field(min_length=2, max_length=80)
+
+
+class Devolucion(BaseModel):
+    comentario: str = Field(min_length=10, max_length=1000)
+
+
+@router.get("/equipo")
+def equipo(adm: AdmDep, _quien: AdminDep, incluir_pruebas: bool = False,
+           limite: Annotated[int, Query(ge=1, le=500)] = 50):
+    analistas = adm.revisiones_por_analista(incluir_pruebas)
+    pend = adm.pendientes_con_tiempo(incluir_pruebas)
+    ahora = time.time()
+    horas = ((ahora - pend["creado_en"]) / 3600)[pend["creado_en"] > 0] if len(pend) else pend.get("creado_en", [])
+    por_tramo = [{"tramo": t, "casos": int(((horas >= a) & ((horas < b) if b else True)).sum()) if len(pend) else 0}
+                 for t, a, b in TRAMOS]
+    por_hora = [0] * 24
+    for f in pend.get("fecha_hora", []):
+        por_hora[int(str(f)[11:13])] += 1
+    asignados = pend["asignado_a"].dropna().value_counts().to_dict() if len(pend) else {}
+    nombres = {a["analista"] for a in analistas} | set(asignados)
+    for a in analistas:
+        a["asignados_pendientes"] = int(asignados.get(a["analista"], 0))
+    analistas += [{"analista": n, "revisados": 0, "fraude_confirmado": 0, "legitima": 0, "bloqueos": 0,
+                   "mediana_min": None, "ultima": None, "asignados_pendientes": int(asignados[n])}
+                  for n in sorted(nombres - {a["analista"] for a in analistas})]
+    cola = _cola(adm, incluir_pruebas)
+    if len(cola):
+        cola["asignado_a"] = cola["id_transaccion"].map(adm.asignaciones())
+    return {
+        "analistas": analistas,
+        "pendientes": {"total": int(len(pend)), "sin_asignar": int(pend["asignado_a"].isna().sum()) if len(pend) else 0,
+                       "por_antiguedad": por_tramo, "por_hora": por_hora,
+                       "sin_tiempo": int((pend["creado_en"] <= 0).sum()) if len(pend) else 0},
+        "cola": [_resumen_caso(r) for r in cola.head(limite).to_dict("records")] if len(cola) else [],
+    }
+
+
+@router.post("/asignaciones")
+def asignar(a: Asignacion, adm: AdmDep, quien: AdminDep):
+    pendientes = set(adm.pendientes_con_tiempo(True)["id_transaccion"])
+    ids = [i.strip().upper() for i in a.ids]
+    validos = [i for i in ids if i in pendientes]
+    if not validos:
+        raise HTTPException(422, "Ninguno de los casos está pendiente de revisión")
+    adm.asignar(validos, a.analista.strip(), quien)
+    adm.auditar(quien, "asignar", a.analista.strip(), {"casos": validos})
+    return {"asignados": validos, "omitidos": [i for i in ids if i not in pendientes], "analista": a.analista.strip()}
+
+
+@router.delete("/asignaciones/{id_transaccion}")
+def desasignar(id_transaccion: str, adm: AdmDep, quien: AdminDep):
+    id_ = id_transaccion.strip().upper()
+    if not adm.desasignar(id_):
+        raise HTTPException(404, f"{id_} no está asignado")
+    adm.auditar(quien, "desasignar", id_)
+    return {"desasignado": id_}
+
+
+# ───────────── bloqueos de cuenta ─────────────
+
+@router.get("/bloqueos")
+def bloqueos(adm: AdmDep, _quien: AdminDep, incluir_pruebas: bool = False):
+    abiertas = {d["id_transaccion"]: d for d in adm.devoluciones(True)}
+    vigentes = adm.bloqueos(incluir_pruebas)
+    for b in vigentes:
+        b["devolucion"] = abiertas.get(b["id_transaccion"])
+        b["operacion"] = OPERACIONES.get(b["tipo_operacion"], b["tipo_operacion"])
+    return {"vigentes": vigentes, "devoluciones": adm.devoluciones(False)}
+
+
+@router.post("/bloqueos/{id_transaccion}/devolver")
+def devolver_bloqueo(id_transaccion: str, d: Devolucion, adm: AdmDep, quien: AdminDep):
+    id_ = id_transaccion.strip().upper()
+    if id_ not in {b["id_transaccion"] for b in adm.bloqueos(True)}:
+        raise HTTPException(404, f"{id_} no tiene un bloqueo de cuenta vigente")
+    if adm.devoluciones(True, id_):
+        raise HTTPException(409, f"El bloqueo de {id_} ya está devuelto a revisión")
+    adm.devolver(id_, quien, d.comentario.strip())
+    adm.auditar(quien, "devolver_bloqueo", id_, {"comentario": d.comentario})
+    return {"id_transaccion": id_, "devuelto_por": quien}

@@ -4,6 +4,7 @@
     GET  /v1/analista/casos              cola priorizada con filtros y conteos
     GET  /v1/analista/casos/{id}         detalle de una decisión: razones, reglas, variables y SHAP
     POST /v1/analista/casos/{id}/revision  legítima o fraude confirmado (con bloqueo opcional)
+    POST /v1/analista/casos/{id}/bloqueo   bloqueo devuelto por la administración: revertir o mantener
     GET  /v1/analista/revisados          historial de revisiones
     GET  /v1/analista/glosario           guía: decisiones, orígenes, reglas y variables
 
@@ -20,7 +21,16 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from blindaje import config, metricas
-from blindaje.bitacora import Bitacora, CasoNoEncontrado, CasoNoRevisable, CasoYaRevisado, razones_frecuentes
+from blindaje.administracion import Administracion
+from blindaje.bitacora import (
+    Bitacora,
+    CasoNoEncontrado,
+    CasoNoRevisable,
+    CasoYaRevisado,
+    MismoAnalista,
+    SinDevolucion,
+    razones_frecuentes,
+)
 from blindaje.cola import DECISIONES, MODALIDADES, OPERACIONES, ORIGENES, filtrar, precision_reglas, preparar, riesgo
 from blindaje.cola import origen as origen_de
 from blindaje.datos import LISTABLE_RE
@@ -103,7 +113,7 @@ def _resumen_caso(r: dict) -> dict:
             "nivel_modelo": r["nivel_modelo"] if isinstance(r["nivel_modelo"], str) else None,
             "puntaje": round(float(r["puntaje"]), 4), "riesgo": round(float(r["riesgo"]), 4),
             "prioridad": round(float(r["prioridad"])), "origen": r["origen"], "razones": r["razones_l"],
-            "reglas": r["reglas_l"]}
+            "reglas": r["reglas_l"], "asignado_a": r.get("asignado_a") if isinstance(r.get("asignado_a"), str) else None}
 
 
 # ───────────── endpoints ─────────────
@@ -160,11 +170,20 @@ def casos(bit: BitacoraDep,
           origen: str = "todos",
           incluir_pruebas: bool = False,
           limite: Annotated[int, Query(ge=1, le=500)] = 50,
-          desde: Annotated[int, Query(ge=0)] = 0):
+          desde: Annotated[int, Query(ge=0)] = 0,
+          asignados: bool = False,
+          x_analista: str | None = Header(default=None, max_length=80)):
+    yo = (x_analista or "").strip()
     cola = _cola(bit, incluir_pruebas)
+    asig = bit.asignaciones()
+    cola["asignado_a"] = cola["id_transaccion"].map(asig) if len(cola) else None
+    mios = int((cola["asignado_a"] == yo).sum()) if len(cola) and yo else 0
+    devueltos = bit.devoluciones()
+    if asignados:
+        cola = cola[cola["asignado_a"] == yo].reset_index(drop=True) if len(cola) else cola
     if cola.empty:
         return {"total": 0, "conteos": {"todos": 0, "retener": 0, "rechazar": 0}, "origenes": [], "tipos": [],
-                "casos": []}
+                "casos": [], "asignados_a_mi": mios, "bloqueos_devueltos": devueltos}
     # Los conteos de las tarjetas siguen todos los filtros salvo el de decisión (son ese filtro)
     sin_decision = filtrar(cola, None, [OPERACIONES.get(t, t) for t in tipo], monto_min, texto, origen)
     vista = filtrar(cola, [DECISIONES[d] for d in decision] or None, [OPERACIONES.get(t, t) for t in tipo],
@@ -177,6 +196,8 @@ def casos(bit: BitacoraDep,
         "origenes": sorted(cola["origen"].unique().tolist()),
         "tipos": sorted(cola["tipo_operacion"].unique().tolist()),
         "casos": [_resumen_caso(r) for r in vista.iloc[desde:desde + limite].to_dict("records")],
+        "asignados_a_mi": mios,
+        "bloqueos_devueltos": devueltos,
     }
 
 
@@ -207,6 +228,8 @@ def caso(id_transaccion: str, bit: BitacoraDep):
                       for k, v in variables.items()],
         "revisiones": bit.etiquetas_de(d["id_transaccion"]),
         "revisable": d["decision"] in ("retener", "rechazar"),
+        "asignado_a": bit.asignaciones().get(d["id_transaccion"]),
+        "devoluciones": bit.devoluciones(False, d["id_transaccion"]),
     }
 
 
@@ -246,6 +269,30 @@ def revisar(id_transaccion: str, rev: Revision, request: Request, quien: Analist
     return {"id_transaccion": caso_["id_transaccion"], "etiqueta": rev.etiqueta, "analista": quien,
             "bloqueo_cuenta": rev.bloquear_cuenta, "id_cliente": caso_["id_cliente"],
             "destino_en_lista": destino if a_lista else None}
+
+
+class DecisionBloqueo(BaseModel):
+    accion: Literal["revertir", "mantener"]
+    nota: str = Field(min_length=5, max_length=500)
+
+
+@router.post("/casos/{id_transaccion}/bloqueo")
+def resolver_bloqueo(id_transaccion: str, d: DecisionBloqueo, quien: AnalistaDep, bit: BitacoraDep,
+                     x_admin: str | None = Header(default=None, max_length=80)):
+    """Bloqueo devuelto por la administración: un analista distinto al que bloqueó lo revierte o lo mantiene."""
+    if (x_admin or "").strip():
+        raise HTTPException(403, "El administrador no revisa casos: la revisión la hace un analista")
+    id_ = id_transaccion.strip().upper()
+    resultado = "revertido" if d.accion == "revertir" else "mantenido"
+    try:
+        dv = bit.resolver_bloqueo(id_, quien, resultado, d.nota)
+    except SinDevolucion:
+        raise HTTPException(409, f"{id_} no tiene un bloqueo devuelto a revisión") from None
+    except MismoAnalista as e:
+        raise HTTPException(409, str(e)) from None
+    Administracion(bit.sink).auditar(quien, "revertir_bloqueo" if d.accion == "revertir" else "mantener_bloqueo",
+                                     id_, {"nota": d.nota, "devuelto_por": dv["admin"]}, rol="analista")
+    return {"id_transaccion": id_, "resultado": resultado, "analista": quien}
 
 
 @router.get("/revisados")

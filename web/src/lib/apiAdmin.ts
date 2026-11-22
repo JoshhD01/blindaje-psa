@@ -1,5 +1,5 @@
 // Cliente de /v1/admin. La identidad viaja en X-Admin hasta que se conecte Supabase (deuda crítica D2-01).
-import { consulta, pedir } from "./api";
+import { consulta, pedir, type CasoResumen } from "./api";
 
 export interface RegistroAuditoria {
   id: number;
@@ -194,4 +194,65 @@ export const apiLista = {
     pedir<{ id: number; destino: string }>("/v1/admin/lista", { method: "POST", body: JSON.stringify({ destino, motivo, vence_dias }) }),
   proponerQuitar: (destino: string, justificacion: string) =>
     pedir<Solicitud>("/v1/admin/lista/quitar", { method: "POST", body: JSON.stringify({ destino, justificacion }) }),
+};
+
+// ───────────── equipo y bloqueos ─────────────
+
+export interface MetricaAnalista {
+  analista: string;
+  revisados: number;
+  fraude_confirmado: number;
+  legitima: number;
+  bloqueos: number;
+  mediana_min: number | null;
+  ultima: number | null;
+  asignados_pendientes: number;
+}
+
+export interface Equipo {
+  analistas: MetricaAnalista[];
+  pendientes: { total: number; sin_asignar: number; por_antiguedad: { tramo: string; casos: number }[]; por_hora: number[]; sin_tiempo: number };
+  cola: CasoResumen[];
+}
+
+export interface Devolucion {
+  id: number;
+  id_transaccion: string;
+  admin: string;
+  comentario: string;
+  creado_en: number;
+  resuelto_por: string | null;
+  resuelto_en: number | null;
+  resultado: "revertido" | "mantenido" | null;
+  nota: string | null;
+  analista_bloqueo: string;
+  nota_bloqueo: string | null;
+  id_cliente: string;
+  id_destino: string;
+  monto_cop: number;
+  fecha_hora: string;
+  tipo_operacion: string;
+}
+
+export interface Bloqueo {
+  id_transaccion: string;
+  analista: string;
+  nota: string | null;
+  creado_en: number;
+  id_cliente: string;
+  id_destino: string;
+  monto_cop: number;
+  fecha_hora: string;
+  operacion: string;
+  devolucion: Devolucion | null;
+}
+
+export const apiEquipo = {
+  ver: (incluirPruebas: boolean) => pedir<Equipo>(`/v1/admin/equipo${consulta({ incluir_pruebas: incluirPruebas || undefined })}`),
+  asignar: (ids: string[], analista: string) =>
+    pedir<{ asignados: string[]; omitidos: string[] }>("/v1/admin/asignaciones", { method: "POST", body: JSON.stringify({ ids, analista }) }),
+  desasignar: (id: string) => pedir<{ desasignado: string }>(`/v1/admin/asignaciones/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  bloqueos: (incluirPruebas: boolean) => pedir<{ vigentes: Bloqueo[]; devoluciones: Devolucion[] }>(`/v1/admin/bloqueos${consulta({ incluir_pruebas: incluirPruebas || undefined })}`),
+  devolver: (id: string, comentario: string) =>
+    pedir<{ id_transaccion: string }>(`/v1/admin/bloqueos/${encodeURIComponent(id)}/devolver`, { method: "POST", body: JSON.stringify({ comentario }) }),
 };
