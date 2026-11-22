@@ -31,9 +31,11 @@ from blindaje.baseline import baseline_report, indicadores
 from blindaje.datos import load_all, split_masks, to_epoch
 from blindaje.decision import combine
 from blindaje.fairness import audit
+from blindaje.features import FEATURE_INDEX
 from blindaje.model import MODEL_FEATURES, add_anomaly
 from blindaje.replay import build_features
-from blindaje.rules import RULE_TEXT, evaluate_rules, load_rule_data
+from blindaje.rules import RULE_TEXT, USED_FEATURES, evaluate_rules, load_rule_data
+from blindaje.simulacion import guardar as guardar_simulacion
 
 XGB_PARAMS = {
     "objective": "binary:logistic", "eval_metric": "aucpr", "eta": 0.05, "max_depth": 5,
@@ -229,6 +231,13 @@ def main(argv=None):
                                             "tipo_cliente"]}
     (out / "metadata.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    # Agosto para simular cambios de reglas y umbrales desde la administración (blindaje/simulacion.py)
+    va = tx.loc[m_va, ["tipo_operacion", "tipo_destino", "monto_cop", "destino_nuevo", "dispositivo_nuevo",
+                       "cambio_clave_24h", "cambio_sim_48h", "es_fraude", "modalidad_fraude", "fecha_hora"]].copy()
+    for k in USED_FEATURES:
+        va[k] = X[m_va, FEATURE_INDEX[k]]
+    va["raw"] = raw[m_va]
+    guardar_simulacion(va, out / "simulacion_agosto.pkl")
 
     print("\nResultado en septiembre–octubre (nunca visto por el modelo)")
     print("-" * 66)

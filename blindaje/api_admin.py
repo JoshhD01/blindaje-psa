@@ -9,11 +9,25 @@ mientras tanto la API solo escucha en 127.0.0.1).
 """
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
+from blindaje import config, simulacion
 from blindaje.administracion import Administracion
+from blindaje.cola import precision_reglas
+from blindaje.configuracion import (
+    CAMPANA_MAX_H,
+    CONJUNTOS,
+    PARAMETROS,
+    UMBRALES,
+    ConfigInvalida,
+    Configurador,
+    cambios,
+    validar,
+)
+from blindaje.rules import RULE_ACCION, RULE_TEXT
 
 router = APIRouter(prefix="/v1/admin", tags=["administración"])
 
@@ -34,20 +48,224 @@ def administrador(x_admin: str | None = Header(default=None, max_length=80)) -> 
     return nombre
 
 
+def configurador(request: Request) -> Configurador:
+    c = getattr(request.app.state, "configurador", None)
+    if c is None:
+        raise HTTPException(503, "La API corre sin bitácora: la configuración no se puede administrar")
+    return c
+
+
 AdmDep = Annotated[Administracion, Depends(administracion)]
 AdminDep = Annotated[str, Depends(administrador)]
+ConfDep = Annotated[Configurador, Depends(configurador)]
+
+
+class Configuracion(BaseModel):
+    reglas: dict
+    umbrales: dict
+
+
+class Propuesta(BaseModel):
+    tipo: Literal["config"] = "config"
+    propuesta: Configuracion
+    justificacion: str = Field(min_length=10, max_length=1000)
+
+
+class Resolucion(BaseModel):
+    comentario: str | None = Field(default=None, max_length=1000)
+
+
+class Campana(BaseModel):
+    propuesta: Configuracion
+    horas: float = Field(gt=0, le=CAMPANA_MAX_H)
+    motivo: str = Field(min_length=10, max_length=1000)
+
+
+class RevisionCampana(BaseModel):
+    nota: str = Field(min_length=5, max_length=1000)
+
+
+def _validar(c: Configuracion) -> dict:
+    try:
+        return validar(c.model_dump())
+    except ConfigInvalida as e:
+        raise HTTPException(422, str(e)) from None
+
+
+def _simular(c: dict, clave: str | None = None) -> dict | None:
+    try:
+        return simulacion.simular(c, clave)
+    except simulacion.SimulacionNoDisponible:
+        return None
 
 
 # ───────────── resumen ─────────────
 
 @router.get("/resumen")
-def resumen(request: Request, adm: AdmDep, _quien: AdminDep):
+def resumen(request: Request, adm: AdmDep, conf: ConfDep, _quien: AdminDep):
     engine = request.app.state.engine
     return {
         "motor": {"version_modelo": engine.scorer.version, "version_reglas": engine.rules.version,
                   "estado_vivo": engine.store.backend},
+        "solicitudes_pendientes": [_con_cambios(s, conf) for s in adm.solicitudes(estado="pendiente")],
+        "campana": _campana(conf.campana_activa()),
+        "campanas_sin_revisar": [_campana(c) for c in conf.campanas_sin_revisar() if c.get("terminada_en")],
         "auditoria_reciente": adm.auditoria(limite=8),
     }
+
+
+# ───────────── configuración: reglas y umbrales ─────────────
+
+def _campana(v: dict | None) -> dict | None:
+    if v is None:
+        return None
+    return {k: v.get(k) for k in ("id", "version", "creado_por", "creado_en", "vence_en", "motivo", "terminada_en",
+                                  "terminada_por", "revisada_por", "revisada_en", "nota_revision", "base_id")}
+
+
+def _con_cambios(s: dict, conf: Configurador) -> dict:
+    """Solicitud de configuración con sus diferencias frente a la versión sobre la que se propuso."""
+    if s["tipo"] == "config":
+        base = conf.version(s["base_id"]) if s.get("base_id") else None
+        s["cambios"] = cambios(base["config"], s["propuesta"]) if base else []
+        activa = conf.activa()
+        s["vigente"] = bool(activa and activa["id"] == s.get("base_id"))
+    return s
+
+
+@router.get("/config")
+def ver_config(conf: ConfDep, _quien: AdminDep):
+    activa = conf.activa()
+    precision = precision_reglas(config.MODELS_DIR)
+    inactivas = set(activa["config"]["reglas"].get("reglas_inactivas", [])) if activa else set()
+    return {
+        "activa": activa,
+        "campana": _campana(conf.campana_activa()),
+        "historial": [{k: v for k, v in f.items() if k != "config"} for f in conf.versiones()],
+        "reglas": [{"id": r, "texto": t, "accion": RULE_ACCION.get(r), "precision_validacion": precision.get(r),
+                    "activa": r not in inactivas,
+                    "parametros": [k for k, m in {**PARAMETROS, **CONJUNTOS}.items() if m.get("regla") == r]}
+                   for r, t in RULE_TEXT.items()],
+        "parametros": PARAMETROS,
+        "conjuntos": CONJUNTOS,
+        "umbrales": UMBRALES,
+        "campana_max_horas": CAMPANA_MAX_H,
+        "simulacion_disponible": simulacion.disponible(),
+        "simulacion_actual": _simular(activa["config"], activa["version"]) if activa else None,
+    }
+
+
+@router.post("/config/simular")
+def simular(c: Configuracion, conf: ConfDep, _quien: AdminDep):
+    """Diferencias con la versión activa y, si existe models/simulacion_agosto.pkl, sus métricas en agosto."""
+    nueva = _validar(c)
+    activa = conf.activa()
+    disponible = simulacion.disponible()
+    return {"actual": _simular(activa["config"], activa["version"]) if disponible else None,
+            "propuesta": _simular(nueva) if disponible else None,
+            "cambios": cambios(activa["config"], nueva),
+            "nota": None if disponible else "Sin simulación: falta models/simulacion_agosto.pkl (python -m blindaje.train)",
+            "ventana": "agosto de 2026 (calibración); septiembre–octubre no se usa para decidir"}
+
+
+# ───────────── solicitudes con doble aprobación ─────────────
+
+@router.get("/solicitudes")
+def ver_solicitudes(adm: AdmDep, conf: ConfDep, _quien: AdminDep, estado: str = "", tipo: str = "",
+                    limite: Annotated[int, Query(ge=1, le=500)] = 100):
+    return {"solicitudes": [_con_cambios(s, conf) for s in adm.solicitudes(estado, tipo, limite=limite)]}
+
+
+@router.post("/solicitudes")
+def proponer(p: Propuesta, adm: AdmDep, conf: ConfDep, quien: AdminDep):
+    nueva = _validar(p.propuesta)
+    activa = conf.activa()
+    if not cambios(activa["config"], nueva):
+        raise HTTPException(422, "La propuesta es igual a la configuración activa")
+    sim = _simular(nueva)
+    id_ = adm.proponer("config", activa["version"], nueva, p.justificacion.strip(), quien, activa["id"], sim)
+    adm.auditar(quien, "proponer_config", f"solicitud-{id_}", {"base": activa["version"]})
+    return _con_cambios(adm.solicitud(id_), conf)
+
+
+def _aprobar_config(s: dict, request: Request, quien: str) -> dict:
+    conf: Configurador = request.app.state.configurador
+    activa = conf.activa()
+    if activa["id"] != s["base_id"]:
+        raise HTTPException(409, "La configuración cambió desde que se propuso: recházala y vuelve a proponer "
+                                 "sobre la versión activa")
+    id_ = conf.registrar("admin", s["propuesta"], s["propuesto_por"], base_id=s["base_id"], aprobado_por=quien,
+                         solicitud_id=s["id"], motivo=s["justificacion"])
+    v = conf.activar(id_, quien)
+    return {"version": v["version"], "aviso_disco": conf.aviso_disco}
+
+
+# Qué hace aprobar cada tipo de solicitud (la lista restrictiva agrega el suyo)
+APLICAR = {"config": _aprobar_config}
+
+
+@router.post("/solicitudes/{id_}/aprobar")
+def aprobar(id_: int, r: Resolucion, request: Request, adm: AdmDep, quien: AdminDep):
+    s = adm.solicitud(id_)
+    if s is None:
+        raise HTTPException(404, f"No existe la solicitud {id_}")
+    if s["estado"] != "pendiente":
+        raise HTTPException(409, f"La solicitud ya está {s['estado']}")
+    if s["propuesto_por"] == quien:
+        raise HTTPException(409, "Doble aprobación: la aprueba un administrador distinto al que la propuso")
+    # Se cierra la solicitud antes de aplicar: si dos administradores aprueban a la vez, solo uno aplica
+    if not adm.resolver(id_, "aprobada", quien, r.comentario):
+        raise HTTPException(409, "Otro administrador resolvió la solicitud al mismo tiempo")
+    try:
+        resultado = APLICAR[s["tipo"]](s, request, quien)
+    except HTTPException:
+        adm.reabrir(id_)
+        raise
+    adm.auditar(quien, "aprobar_solicitud", f"solicitud-{id_}", {"tipo": s["tipo"], **resultado})
+    return {"id": id_, "estado": "aprobada", **resultado}
+
+
+@router.post("/solicitudes/{id_}/rechazar")
+def rechazar(id_: int, r: Resolucion, adm: AdmDep, quien: AdminDep):
+    s = adm.solicitud(id_)
+    if s is None:
+        raise HTTPException(404, f"No existe la solicitud {id_}")
+    if not adm.resolver(id_, "rechazada", quien, r.comentario):
+        raise HTTPException(409, f"La solicitud ya está {s['estado']}")
+    adm.auditar(quien, "rechazar_solicitud", f"solicitud-{id_}", {"tipo": s["tipo"], "comentario": r.comentario})
+    return {"id": id_, "estado": "rechazada"}
+
+
+# ───────────── modo campaña ─────────────
+
+@router.post("/campana")
+def iniciar_campana(c: Campana, conf: ConfDep, quien: AdminDep):
+    try:
+        v = conf.iniciar_campana(_validar(c.propuesta), c.horas, c.motivo.strip(), quien)
+    except ConfigInvalida as e:
+        raise HTTPException(422, str(e)) from None
+    return {"campana": _campana(conf.version(v["id"])), "aviso_disco": conf.aviso_disco}
+
+
+@router.delete("/campana")
+def terminar_campana(conf: ConfDep, quien: AdminDep):
+    camp = conf.terminar_campana(quien)
+    if camp is None:
+        raise HTTPException(409, "No hay un modo campaña activo")
+    return {"terminada": camp["version"], "activa": conf.activa()["version"]}
+
+
+@router.post("/campana/{id_}/revisada")
+def revisar_campana(id_: int, r: RevisionCampana, conf: ConfDep, quien: AdminDep):
+    try:
+        conf.revisar_campana(id_, quien, r.nota.strip())
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+    except PermissionError as e:
+        raise HTTPException(409, str(e)) from None
+    except RuntimeError as e:
+        raise HTTPException(409, str(e)) from None
+    return {"id": id_, "revisada_por": quien}
 
 
 # ───────────── auditoría ─────────────

@@ -65,6 +65,7 @@ class Administracion(Bitacora):
 
     def auditar(self, quien: str, accion: str, objeto: str = "", detalle: dict | None = None,
                 rol: str = "administrador") -> None:
+        rol = "sistema" if quien == "sistema" else rol
         self._insertar("INSERT INTO auditoria_admin (quien, rol, accion, objeto, detalle, creado_en) "
                        "VALUES (?, ?, ?, ?, ?, ?)", (quien, rol, accion, objeto, _json(detalle or {}), time.time()))
 
@@ -86,3 +87,41 @@ class Administracion(Bitacora):
 
     def tabla(self, nombre: str, where: str = "1=1", params=(), orden: str = "creado_en DESC") -> pd.DataFrame:
         return self._consulta(f"SELECT * FROM {nombre} WHERE {where} ORDER BY {orden}", params)
+
+    # ───────────── solicitudes con doble aprobación ─────────────
+
+    def proponer(self, tipo: str, objeto: str, propuesta: dict, justificacion: str, quien: str,
+                 base_id: int | None = None, simulacion: dict | None = None) -> int:
+        return self._insertar(
+            "INSERT INTO solicitudes (tipo, objeto, propuesta, simulacion, base_id, justificacion, propuesto_por, "
+            "estado, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?, 'pendiente', ?)",
+            (tipo, objeto, _json(propuesta), _json(simulacion) if simulacion else None, base_id, justificacion,
+             quien, time.time()))
+
+    def solicitud(self, id_: int) -> dict | None:
+        filas = self.solicitudes(id_=id_)
+        return filas[0] if filas else None
+
+    def solicitudes(self, estado: str = "", tipo: str = "", id_: int | None = None, limite: int = 100) -> list[dict]:
+        sql, params = "SELECT * FROM solicitudes WHERE 1=1", []
+        for col, val in (("estado", estado), ("tipo", tipo), ("id", id_)):
+            if val:
+                sql += f" AND {col} = ?"
+                params.append(val)
+        filas = self._filas(sql + " ORDER BY creado_en DESC, id DESC", tuple(params))[:limite]
+        for f in filas:
+            f["propuesta"] = json.loads(f.get("propuesta") or "{}")
+            f["simulacion"] = json.loads(f["simulacion"]) if f.get("simulacion") else None
+            f["base_id"] = int(f["base_id"]) if f.get("base_id") is not None else None
+        return filas
+
+    def resolver(self, id_: int, estado: str, quien: str, comentario: str | None) -> bool:
+        """Cierra una solicitud pendiente. Condicional: dos aprobaciones simultáneas no la cierran dos veces."""
+        return self._cambiar("UPDATE solicitudes SET estado = ?, resuelto_por = ?, resuelto_en = ?, comentario = ? "
+                             "WHERE id = ? AND estado = 'pendiente'",
+                             (estado, quien, time.time(), (comentario or "").strip() or None, id_)) == 1
+
+    def reabrir(self, id_: int) -> None:
+        """Deshace el cierre si aplicar la solicitud falló (p. ej. la configuración cambió mientras tanto)."""
+        self._cambiar("UPDATE solicitudes SET estado = 'pendiente', resuelto_por = NULL, resuelto_en = NULL, "
+                      "comentario = NULL WHERE id = ? AND estado = 'aprobada'", (id_,))

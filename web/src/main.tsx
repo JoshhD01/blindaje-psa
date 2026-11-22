@@ -15,6 +15,7 @@ import { Casos } from "./pages/Casos";
 import { Guia } from "./pages/Guia";
 import { Inicio } from "./pages/Inicio";
 import { Revisados } from "./pages/Revisados";
+import { Reglas } from "./pages/admin/Reglas";
 import { ResumenAdmin } from "./pages/admin/Resumen";
 
 const consultas = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
@@ -32,6 +33,7 @@ createRoot(document.getElementById("raiz")!).render(
               <Route path="/revisados" element={<Revisados />} />
               <Route path="/guia" element={<Guia />} />
               <Route path="/admin" element={<RequiereAdmin><ResumenAdmin /></RequiereAdmin>} />
+              <Route path="/admin/reglas" element={<RequiereAdmin><Reglas /></RequiereAdmin>} />
               <Route path="*" element={<Inicio />} />
             </Routes>
           </Marco>

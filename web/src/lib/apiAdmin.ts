@@ -11,8 +11,136 @@ export interface RegistroAuditoria {
   creado_en: number;
 }
 
+// ───────────── configuración: reglas y umbrales ─────────────
+
+export type ValorRegla = number | string[] | null | undefined;
+export interface Config {
+  reglas: Record<string, ValorRegla> & { reglas_inactivas?: string[] };
+  umbrales: { retener: number; desafiar: number };
+}
+
+export interface Version {
+  id: number;
+  version: string;
+  origen: "base" | "admin" | "campana";
+  version_modelo: string;
+  base_id: number | null;
+  creado_por: string;
+  aprobado_por: string | null;
+  solicitud_id: number | null;
+  motivo: string | null;
+  creado_en: number;
+  vence_en: number | null;
+  activa: boolean;
+  terminada_en: number | null;
+  terminada_por: string | null;
+  revisada_por: string | null;
+  revisada_en: number | null;
+  nota_revision: string | null;
+}
+
+export interface Campana {
+  id: number;
+  version: string;
+  creado_por: string;
+  creado_en: number;
+  vence_en: number;
+  motivo: string;
+  terminada_en: number | null;
+  terminada_por: string | null;
+  revisada_por: string | null;
+  revisada_en: number | null;
+  nota_revision: string | null;
+  base_id: number;
+}
+
+export interface Cambio {
+  campo: string;
+  grupo: "reglas" | "umbrales";
+  nombre: string;
+  regla: string | null;
+  unidad: "cop" | "min" | "conteo" | "lista" | "activa" | "probabilidad";
+  antes: number | boolean | string[] | null;
+  despues: number | boolean | string[] | null;
+  endurece: boolean;
+}
+
+export interface Metricas {
+  operaciones: number;
+  fraudes: number;
+  decisiones: Record<string, number>;
+  falsos_positivos_pct: number;
+  fraude_detectado_pct: number;
+  monto_protegido_pct: number;
+  alertas_a_analista: number;
+  alertas_por_dia: number;
+  legitimas_desafiadas_pct: number;
+  sin_friccion_pct: number;
+  por_regla: Record<string, { disparos: number; fraudes: number }>;
+  dias: number;
+}
+
+export interface MetaParametro {
+  nombre: string;
+  regla: string;
+  unidad: "cop" | "min" | "conteo";
+  endurece: "bajar" | "subir";
+  opcional?: boolean;
+}
+
+export interface ReglaAdmin {
+  id: string;
+  texto: string;
+  accion: string | null;
+  precision_validacion: number | null;
+  activa: boolean;
+  parametros: string[];
+}
+
+export interface VistaConfig {
+  activa: Version & { config: Config };
+  campana: Campana | null;
+  historial: Version[];
+  reglas: ReglaAdmin[];
+  parametros: Record<string, MetaParametro>;
+  conjuntos: Record<string, { nombre: string; opciones: string[]; regla?: string }>;
+  umbrales: Record<"retener" | "desafiar", { nombre: string }>;
+  campana_max_horas: number;
+  simulacion_disponible: boolean;
+  simulacion_actual: Metricas | null;
+}
+
+export interface Simulacion {
+  actual: Metricas | null;
+  propuesta: Metricas | null;
+  cambios: Cambio[];
+  nota: string | null;
+  ventana: string;
+}
+
+export interface Solicitud {
+  id: number;
+  tipo: "config" | "quitar_lista";
+  objeto: string;
+  propuesta: Config & { destino?: string };
+  simulacion: Metricas | null;
+  base_id: number | null;
+  justificacion: string;
+  propuesto_por: string;
+  estado: "pendiente" | "aprobada" | "rechazada";
+  resuelto_por: string | null;
+  resuelto_en: number | null;
+  comentario: string | null;
+  creado_en: number;
+  cambios?: Cambio[];
+  vigente?: boolean;
+}
+
 export interface ResumenAdmin {
   motor: { version_modelo: string; version_reglas: string; estado_vivo: string };
+  solicitudes_pendientes: Solicitud[];
+  campana: Campana | null;
+  campanas_sin_revisar: Campana[];
   auditoria_reciente: RegistroAuditoria[];
 }
 
@@ -22,5 +150,14 @@ export const apiAdmin = {
   resumen: () => pedir<ResumenAdmin>("/v1/admin/resumen"),
   auditoria: (f: { quien?: string; accion?: string; objeto?: string; limite?: number } = {}) =>
     pedir<{ acciones: string[]; registros: RegistroAuditoria[] }>(`/v1/admin/auditoria${consulta(f)}`),
-  post,
+
+  config: () => pedir<VistaConfig>("/v1/admin/config"),
+  simular: (c: Config) => pedir<Simulacion>("/v1/admin/config/simular", post(c)),
+  solicitudes: (f: { estado?: string; tipo?: string } = {}) => pedir<{ solicitudes: Solicitud[] }>(`/v1/admin/solicitudes${consulta(f)}`),
+  proponer: (propuesta: Config, justificacion: string) => pedir<Solicitud>("/v1/admin/solicitudes", post({ tipo: "config", propuesta, justificacion })),
+  aprobar: (id: number, comentario: string) => pedir<{ id: number; version?: string; aviso_disco?: string | null }>(`/v1/admin/solicitudes/${id}/aprobar`, post({ comentario })),
+  rechazar: (id: number, comentario: string) => pedir<{ id: number }>(`/v1/admin/solicitudes/${id}/rechazar`, post({ comentario })),
+  iniciarCampana: (propuesta: Config, horas: number, motivo: string) => pedir<{ campana: Campana }>("/v1/admin/campana", post({ propuesta, horas, motivo })),
+  terminarCampana: () => pedir<{ terminada: string; activa: string }>("/v1/admin/campana", { method: "DELETE" }),
+  revisarCampana: (id: number, nota: string) => pedir<{ id: number }>(`/v1/admin/campana/${id}/revisada`, post({ nota })),
 };

@@ -120,7 +120,164 @@ def test_auditoria_registra_y_filtra(cliente):
     adm.auditar("ana", "asignar", "T-MODELO", {"analista": "luis"})
     adm.auditar("luis", "devolver_bloqueo", "T-REGLA")
     todo = cliente.get("/v1/admin/auditoria").json()
-    assert [r["accion"] for r in todo["registros"]] == ["devolver_bloqueo", "asignar"]
-    assert set(todo["acciones"]) == {"asignar", "devolver_bloqueo"}
+    # Al arrancar queda registrada la configuración del entrenamiento (la hace el sistema)
+    assert [r["accion"] for r in todo["registros"]] == ["devolver_bloqueo", "asignar", "registrar_entrenamiento"]
+    assert set(todo["acciones"]) == {"asignar", "devolver_bloqueo", "registrar_entrenamiento"}
     solo = cliente.get("/v1/admin/auditoria", params={"quien": "ana"}).json()["registros"]
     assert len(solo) == 1 and solo[0]["detalle"] == {"analista": "luis"}
+
+
+# ───────────── configuración, simulación y doble aprobación ─────────────
+
+def simulacion_sintetica(models):
+    import pandas as pd
+
+    from blindaje.simulacion import COLUMNAS
+
+    filas = []
+    for i in range(40):
+        fraude = i % 4 == 0
+        filas.append({"tipo_operacion": "transferencia_inmediata", "tipo_destino": "otra_entidad",
+                      "monto_cop": 100_000 + 10_000 * i, "destino_nuevo": int(fraude), "dispositivo_nuevo": int(fraude),
+                      "cambio_clave_24h": 0, "cambio_sim_48h": 0, "dest_en_lista": 0, "min_desde_cambio_sim": 43200,
+                      "fallidos_1h": 0, "dest_victimas_nuevas_24h": 0, "raw": (0.9 if fraude else 0.02 * (i % 10)),
+                      "es_fraude": int(fraude), "modalidad_fraude": "toma_de_cuenta" if fraude else "",
+                      "fecha_hora": f"2026-08-{1 + i % 5:02d} 10:00:00"})
+    pd.DataFrame(filas, columns=list(COLUMNAS)).to_pickle(models / "simulacion_agosto.pkl")
+
+
+def propuesta(c, **cambios_):
+    actual = c.get("/v1/admin/config").json()["activa"]["config"]
+    for k, v in cambios_.items():
+        (actual["umbrales"] if k in ("retener", "desafiar") else actual["reglas"])[k] = v
+    return actual
+
+
+def test_config_arranca_con_la_base_del_entrenamiento(cliente):
+    c = cliente.get("/v1/admin/config").json()
+    assert c["activa"]["origen"] == "base" and c["activa"]["version"] == "base-1"
+    assert c["activa"]["config"]["umbrales"] == {"retener": 0.5, "desafiar": 0.1}
+    assert {r["id"] for r in c["reglas"]} >= {"SIM_RECIENTE", "RED_MULA"} and all(r["activa"] for r in c["reglas"])
+    assert c["simulacion_disponible"] is False and c["simulacion_actual"] is None
+
+
+def test_simular_sin_archivo_da_solo_los_cambios(cliente):
+    r = cliente.post("/v1/admin/config/simular", json=propuesta(cliente, retener=0.4)).json()
+    assert r["actual"] is None and r["propuesta"] is None and "blindaje.train" in r["nota"]
+    assert r["cambios"][0]["campo"] == "retener" and r["cambios"][0]["endurece"] is True
+
+
+def test_simular_compara_actual_y_propuesta(entorno, cliente):
+    simulacion_sintetica(entorno / "models")
+    r = cliente.post("/v1/admin/config/simular", json=propuesta(cliente, retener=0.15, desafiar=0.05)).json()
+    assert r["actual"]["operaciones"] == r["propuesta"]["operaciones"] == 40
+    assert r["propuesta"]["alertas_a_analista"] > r["actual"]["alertas_a_analista"]     # retener más bajo, más alertas
+    assert r["actual"]["fraude_detectado_pct"] == 100.0
+    assert [c["campo"] for c in r["cambios"]] == ["retener", "desafiar"]
+
+
+def test_doble_aprobacion_de_un_cambio(entorno, cliente):
+    simulacion_sintetica(entorno / "models")
+    r = cliente.post("/v1/admin/solicitudes", json={"propuesta": propuesta(cliente, retener=0.4),
+                                                   "justificacion": "Bajar retener tras la oleada de phishing"})
+    assert r.status_code == 200, r.text
+    s = r.json()
+    assert s["estado"] == "pendiente" and s["vigente"] and s["simulacion"]["operaciones"] == 40
+    assert s["cambios"][0]["campo"] == "retener" and s["cambios"][0]["endurece"] is True
+
+    propia = cliente.post(f"/v1/admin/solicitudes/{s['id']}/aprobar", json={})
+    assert propia.status_code == 409 and "distinto" in propia.json()["detail"]
+
+    ok = cliente.post(f"/v1/admin/solicitudes/{s['id']}/aprobar", json={"comentario": "visto"},
+                      headers=como(cliente, "luis"))
+    assert ok.status_code == 200 and ok.json()["version"] == "admin-2"
+    assert api.app.state.engine.scorer.thresholds["retener"] == 0.4
+    assert api.app.state.engine.rules.version == "python:admin-2"
+    # Copia en disco: data.json con la versión y thresholds.json sin perder las otras claves
+    disco = json.loads((entorno / "policies" / "data.json").read_text(encoding="utf-8"))
+    assert disco["blindaje_cfg"]["version"] == "admin-2"
+    umbrales = json.loads((entorno / "models" / "thresholds.json").read_text(encoding="utf-8"))
+    assert umbrales["retener"] == 0.4 and umbrales["objetivo_precision_retener"] == 0.55
+
+    otra = cliente.post(f"/v1/admin/solicitudes/{s['id']}/aprobar", json={}, headers=como(cliente, "eva"))
+    assert otra.status_code == 409
+    acciones = [a["accion"] for a in cliente.get("/v1/admin/auditoria").json()["registros"]]
+    assert acciones[:3] == ["aprobar_solicitud", "activar_version", "proponer_config"]
+
+
+def test_propuesta_sobre_version_vieja_no_se_aprueba(cliente):
+    a = cliente.post("/v1/admin/solicitudes", json={"propuesta": propuesta(cliente, retener=0.4),
+                                                   "justificacion": "primera propuesta de prueba"}).json()
+    b = cliente.post("/v1/admin/solicitudes", json={"propuesta": propuesta(cliente, desafiar=0.05),
+                                                   "justificacion": "segunda propuesta de prueba"}).json()
+    assert cliente.post(f"/v1/admin/solicitudes/{a['id']}/aprobar", json={},
+                        headers=como(cliente, "luis")).status_code == 200
+    r = cliente.post(f"/v1/admin/solicitudes/{b['id']}/aprobar", json={}, headers=como(cliente, "luis"))
+    assert r.status_code == 409 and "cambió" in r.json()["detail"]
+    pendientes = cliente.get("/v1/admin/solicitudes", params={"estado": "pendiente"}).json()["solicitudes"]
+    assert [p["id"] for p in pendientes] == [b["id"]] and pendientes[0]["vigente"] is False
+    assert cliente.post(f"/v1/admin/solicitudes/{b['id']}/rechazar", json={"comentario": "base vieja"}).status_code == 200
+
+
+def test_propuestas_invalidas(cliente):
+    igual = cliente.post("/v1/admin/solicitudes", json={"propuesta": propuesta(cliente),
+                                                       "justificacion": "sin cambios aquí"})
+    assert igual.status_code == 422
+    mala = cliente.post("/v1/admin/solicitudes", json={"propuesta": propuesta(cliente, retener=0.01, desafiar=0.2),
+                                                      "justificacion": "umbrales cruzados"})
+    assert mala.status_code == 422 and "desafiar ≤ retener" in mala.json()["detail"]
+
+
+# ───────────── modo campaña ─────────────
+
+def test_campana_solo_endurece_y_vuelve_sola(cliente):
+    relaja = cliente.post("/v1/admin/campana", json={"propuesta": propuesta(cliente, retener=0.4, fallidos_1h_min=9),
+                                                    "horas": 2, "motivo": "oleada de smishing"})
+    assert relaja.status_code == 422 and "endurecer" in relaja.json()["detail"]
+    larga = cliente.post("/v1/admin/campana", json={"propuesta": propuesta(cliente, retener=0.4), "horas": 48,
+                                                   "motivo": "oleada de smishing"})
+    assert larga.status_code == 422
+
+    r = cliente.post("/v1/admin/campana", json={"propuesta": propuesta(cliente, retener=0.4), "horas": 1,
+                                               "motivo": "oleada de smishing en la noche"})
+    assert r.status_code == 200, r.text
+    camp = r.json()["campana"]
+    assert camp["version"] == "campana-2" and api.app.state.engine.scorer.thresholds["retener"] == 0.4
+    assert cliente.get("/v1/admin/resumen").json()["campana"]["id"] == camp["id"]
+    otra = cliente.post("/v1/admin/campana", json={"propuesta": propuesta(cliente, retener=0.3), "horas": 1,
+                                                  "motivo": "otra campaña encima"})
+    assert otra.status_code == 422
+
+    # Vence: la sincronización periódica vuelve a la versión anterior
+    from blindaje.administracion import Administracion
+    adm = Administracion(SqliteSink(config.SQLITE_PATH))
+    adm._cambiar("UPDATE config_versiones SET vence_en = 1 WHERE id = ?", (camp["id"],))
+    api.app.state.configurador.sincronizar()
+    assert api.app.state.engine.scorer.thresholds["retener"] == 0.5
+    assert cliente.get("/v1/admin/config").json()["activa"]["version"] == "base-1"
+    resumen = cliente.get("/v1/admin/resumen").json()
+    assert resumen["campana"] is None and resumen["campanas_sin_revisar"][0]["terminada_por"] == "sistema"
+
+    # Revisión posterior: otro administrador
+    assert cliente.post(f"/v1/admin/campana/{camp['id']}/revisada", json={"nota": "bien activada"}).status_code == 409
+    ok = cliente.post(f"/v1/admin/campana/{camp['id']}/revisada", json={"nota": "bien activada"},
+                      headers=como(cliente, "luis"))
+    assert ok.status_code == 200
+    assert cliente.get("/v1/admin/resumen").json()["campanas_sin_revisar"] == []
+
+
+def test_terminar_campana_antes(cliente):
+    assert cliente.delete("/v1/admin/campana").status_code == 409
+    cliente.post("/v1/admin/campana", json={"propuesta": propuesta(cliente, desafiar=0.05), "horas": 3,
+                                           "motivo": "fin de semana de primas"})
+    r = cliente.delete("/v1/admin/campana", headers=como(cliente, "luis"))
+    assert r.status_code == 200 and r.json()["activa"] == "base-1"
+    assert api.app.state.engine.scorer.thresholds["desafiar"] == 0.1
+
+
+def test_reentrenar_registra_una_base_nueva(cliente):
+    conf = api.app.state.configurador
+    api.app.state.engine.scorer.version = "v-nuevo"
+    conf.sincronizar()
+    activa = cliente.get("/v1/admin/config").json()["activa"]
+    assert activa["origen"] == "base" and activa["version_modelo"] == "v-nuevo" and activa["version"] == "base-2"

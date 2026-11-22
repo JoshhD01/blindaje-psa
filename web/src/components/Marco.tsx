@@ -1,5 +1,5 @@
 import { Menu, Moon, Search, Sun, X } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { usePreferencias } from "../lib/preferencias";
 
@@ -72,6 +72,9 @@ export function Marco({ children }: { children: ReactNode }) {
   const navegar = useNavigate();
   const { pathname } = useLocation();
   const modoAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
+  useEffect(() => {
+    document.title = modoAdmin ? "BLINDAJE PSA · Administración" : "BLINDAJE PSA · Analistas";
+  }, [modoAdmin]);
 
   const buscar = (e: FormEvent) => {
     e.preventDefault();

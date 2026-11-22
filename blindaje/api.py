@@ -20,9 +20,11 @@ from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_
 from pydantic import BaseModel, Field
 
 from blindaje import config
+from blindaje.administracion import Administracion
 from blindaje.api_admin import router as router_admin
 from blindaje.api_analistas import router as router_analistas
 from blindaje.audit import AuditLog
+from blindaje.configuracion import Configurador
 from blindaje.engine import BlindajeEngine
 from blindaje.features import TIPOS_DESTINO, TIPOS_OPERACION
 
@@ -91,9 +93,18 @@ async def lifespan(_app: FastAPI):
     audit = AuditLog()
     engine = BlindajeEngine(audit=audit)
     _app.state.engine = engine
+    # Administración: la versión activa de reglas y umbrales vive en la base (blindaje/configuracion.py)
+    conf = Configurador(Administracion(audit.sink), engine)
+    try:
+        conf.sincronizar()
+    except Exception as e:  # la API decide igual con la configuración de los archivos
+        print(f"[admin] no se pudo sincronizar la configuración al arrancar: {e}")
+    conf.iniciar(config.ADMIN_SYNC_S)
+    _app.state.configurador = conf
     print(f"BLINDAJE PSA listo · modelo {engine.scorer.version} · estado {engine.store.backend} · "
           f"reglas {engine.rules.version}")
     yield
+    conf.detener()
     audit.close()
 
 
