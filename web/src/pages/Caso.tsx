@@ -18,9 +18,9 @@ const AYUDA_ORIGEN: Record<string, string> = {
 function Resumen({ c }: { c: CasoDetalle }) {
   const celdas: { nombre: string; valor: ReactNode; ayuda: string }[] = [
     { nombre: "Decisión final", valor: <PillDecision d={c.decision} />, ayuda: "Lo que el motor respondió antes de autorizar: gana lo más estricto entre el modelo y las reglas." },
-    { nombre: "Lo que decía el modelo", valor: <span className="cifra" style={{ fontSize: 20 }}>{nombreDecision(c.nivel_modelo)}</span>, ayuda: "La decisión del modelo antes de aplicar las reglas duras." },
+    { nombre: "Lo que decía el modelo", valor: <span className="cifra" style={{ fontSize: "1.25rem" }}>{nombreDecision(c.nivel_modelo)}</span>, ayuda: "La decisión del modelo antes de aplicar las reglas duras." },
     { nombre: "Probabilidad de fraude", valor: <span className="cifra num">{probabilidad(c.puntaje)}</span>, ayuda: "Probabilidad calibrada con agosto. Una operación retenida puede tener una probabilidad baja: el umbral de retener se fija para detectar el máximo de fraude con al menos 55 % de precisión." },
-    { nombre: "Quién la detuvo", valor: <span className="cifra" style={{ fontSize: 20 }}>{c.origen ?? "—"}</span>, ayuda: c.origen ? AYUDA_ORIGEN[c.origen] ?? "" : "Solo aplica a operaciones retenidas o rechazadas." },
+    { nombre: "Quién la detuvo", valor: <span className="cifra" style={{ fontSize: "1.25rem" }}>{c.origen ?? "—"}</span>, ayuda: c.origen ? AYUDA_ORIGEN[c.origen] ?? "" : "Solo aplica a operaciones retenidas o rechazadas." },
   ];
   return (
     <div className="franja cuatro">
@@ -44,7 +44,7 @@ function PorQue({ c }: { c: CasoDetalle }) {
     <div className="grid gap-6">
       <Resumen c={c} />
       <section>
-        <h2 className="mb-3 font-semibold" style={{ fontSize: 16 }}>
+        <h2 className="mb-3 font-semibold" style={{ fontSize: "1.0625rem" }}>
           Razones que se le muestran al equipo
         </h2>
         <ul className="lista grid gap-2">
@@ -54,7 +54,7 @@ function PorQue({ c }: { c: CasoDetalle }) {
         </ul>
       </section>
       <section>
-        <h2 className="mb-3 flex items-center gap-2 font-semibold" style={{ fontSize: 16 }}>
+        <h2 className="mb-3 flex items-center gap-2 font-semibold" style={{ fontSize: "1.0625rem" }}>
           Reglas duras activadas
           <Ayuda titulo="Reglas duras">Controles fijos que aplican siempre, aunque el modelo diga otra cosa. La precisión es la proporción de fraude real entre las operaciones que la regla detuvo en agosto.</Ayuda>
         </h2>
@@ -74,7 +74,7 @@ function PorQue({ c }: { c: CasoDetalle }) {
                   <td>
                     <div className="dos-lineas">
                       <span>{r.texto[0].toUpperCase() + r.texto.slice(1)}</span>
-                      <span className="linea2 id" style={{ fontSize: 12 }}>
+                      <span className="linea2 id" style={{ fontSize: "0.8125rem" }}>
                         {r.id}
                       </span>
                     </div>
@@ -91,7 +91,7 @@ function PorQue({ c }: { c: CasoDetalle }) {
         )}
       </section>
       <section>
-        <h2 className="mb-1 flex items-center gap-2 font-semibold" style={{ fontSize: 16 }}>
+        <h2 className="mb-1 flex items-center gap-2 font-semibold" style={{ fontSize: "1.0625rem" }}>
           Qué pesó en el modelo
           <Ayuda titulo="Contribuciones (SHAP)">
             Cuánto movió cada variable, con su valor en esta operación, la decisión del modelo. Se lee con el valor: «destino nuevo = no» en verde significa que el
@@ -120,7 +120,7 @@ function Variables({ c }: { c: CasoDetalle }) {
       </p>
       {[...grupos.entries()].map(([g, vs]) => (
         <section key={g}>
-          <h2 className="mb-2 font-semibold" style={{ fontSize: 16 }}>
+          <h2 className="mb-2 font-semibold" style={{ fontSize: "1.0625rem" }}>
             {g}
           </h2>
           <table className="tabla">
@@ -316,7 +316,7 @@ export function Caso() {
         <div>
           <h1 className="flex flex-wrap items-center gap-3">
             <span>
-              Operación <span className="id" style={{ fontSize: 20 }}>{id.toUpperCase()}</span>
+              Operación <span className="id" style={{ fontSize: "1.25rem" }}>{id.toUpperCase()}</span>
             </span>
             {c && <PillDecision d={c.decision} />}
           </h1>

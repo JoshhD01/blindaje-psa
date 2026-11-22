@@ -72,7 +72,7 @@ export function Guia() {
                   <td>
                     <div className="dos-lineas">
                       <span>{r.texto[0].toUpperCase() + r.texto.slice(1)}</span>
-                      <span className="linea2 id" style={{ fontSize: 12 }}>{r.id}</span>
+                      <span className="linea2 id" style={{ fontSize: "0.8125rem" }}>{r.id}</span>
                     </div>
                   </td>
                   <td className="muted">{r.accion ?? "—"}</td>
