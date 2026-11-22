@@ -25,7 +25,7 @@ El repositorio está construido sobre el paquete del reto (`Caso_de_estudio_Yuma
 YUMA/
 ├── Caso_de_estudio_Yuma_Pay/   # paquete del reto (no se modifica)
 ├── blindaje/                   # paquete Python: datos, variables, modelo, reglas, API, puente, Kafka
-├── web/                        # interfaz de analistas (React + Vite), servida en /app
+├── web/                        # interfaz de analistas y del administrador (React + Vite), servida en /app y /app/admin
 ├── policies/                   # reglas en Rego + pruebas (data.json local, confidencial)
 ├── config/                     # umbrales y reglas de EJEMPLO (ficticios)
 ├── loadtest/                   # Locust
@@ -145,6 +145,18 @@ Web en React + Vite + Tailwind (tema Wayfind de Hallmark, Chivo Mono, claro y os
 - **Revisados** y **Guía del analista** (decisiones, orígenes, prioridad, reglas sin umbrales y variables).
 - Ayuda en línea (`?`) junto a cada concepto. Mientras se conecta Supabase (deuda crítica D2-01) el analista se identifica con su usuario en la franja bajo la barra superior (cabecera `X-Analista`).
 
+### Paso H — Interfaz del administrador (Seguridad + Producto/UX)
+En http://127.0.0.1:8000/app/admin (enlace «Administración» en la franja), mismo diseño, endpoints `/v1/admin/*`. El administrador gobierna el motor y supervisa; no revisa casos.
+- **Resumen:** lo que espera su aprobación, el modo campaña activo y las campañas por revisar, versiones del motor y últimos cambios.
+- **Reglas y umbrales:** umbrales del modelo, parámetros de cada regla, encender y apagar reglas; **simular en agosto** frente a la versión activa y proponer. Lo aprueba **otro** administrador. Si todo endurece, puede activarse como **modo campaña** (≤ 24 h, vuelve solo). Historial de versiones.
+- **Lista restrictiva:** quién agregó cada destino y por qué (caso, API, administración), vencimiento opcional; quitar pide doble aprobación.
+- **Equipo:** carga y espera por analista, pendientes por antigüedad y hora, asignación de casos («Solo asignados a mí» en la cola) y bloqueos de cuenta devueltos a revisión.
+- **Modelo y Operación:** puerta de calidad, sep–oct frente al motor actual, equidad por grupo; latencia, pico por segundo y adaptadores.
+- **Cumplimiento:** búsqueda en toda la bitácora, expediente imprimible (sin umbrales), hábeas data (reporte y registro; la supresión no borra) y auditoría.
+- **Cuentas:** maqueta hasta cerrar D2-01 (D2-02).
+
+Para la simulación: `python -m blindaje.train` una vez (escribe `models/simulacion_agosto.pkl`).
+
 ---
 
 ## 4. Infraestructura opcional (Docker)
@@ -232,7 +244,8 @@ Medido por el **sandbox oficial** (`models/sandbox_metrics.json`, 41.575 operaci
 3. **Una toma de cuenta (1 min):** `bridge --mostrar --limite 500` → RETENER con razones como "secuencia típica de toma de cuenta" o "la cuenta destino recibió de N remitentes".
 4. **El analista (1 min):** http://127.0.0.1:8000/app → «Revisar el más urgente» → por qué se detuvo (reglas y SHAP con valores) → fraude confirmado → el destino entra a la lista restrictiva y aparece el siguiente caso.
 5. **Escala (1 min):** Grafana durante Locust: 150 TPS y p99 < 300 ms.
-6. **Resultados y roadmap (1 min):** tabla de la sección 5, auditoría de equidad, `deudas.md` y fases 2 a 5.
+6. **La administración (1 min, opcional):** `/app/admin/reglas` → bajar «Retener desde» → simular en agosto (más fraude detenido, más alertas) → proponer como ana → aprobar como luis → `/v1/salud` muestra la versión nueva.
+7. **Resultados y roadmap (1 min):** tabla de la sección 5, auditoría de equidad, `deudas.md` y fases 2 a 5.
 
 ---
 

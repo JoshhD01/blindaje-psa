@@ -20,7 +20,7 @@ Documentos de referencia: `PLAN.md` (plan, comandos, resultados, guion de demo),
 - Nunca versionar `data/`, `models/`, `policies/data.json` (umbrales reales) ni `.env`. En documentos y demos usar
   `config/*.example.json`.
 - Evaluación honesta: entrenamiento may–jul, calibración/umbrales en agosto, **solo se decide sep–oct**
-  (`config.TRAIN_END`, `config.VALID_END`). No mezclar ventanas.
+  (`config.TRAIN_END`, `config.VALID_END`). No mezclar ventanas. La simulación de la administración usa solo agosto.
 
 ## Comandos (Windows, PowerShell; `.venv` con Python 3.13)
 
@@ -93,6 +93,19 @@ Invariantes que cruzan archivos:
   Pruebas: `tests/test_api_analistas.py` (bitácora sintética) y `web/src/**/*.test.ts` (vitest). Las gráficas son SVG
   propios (`components/Graficas.tsx`: `Barras`, `Linea`) y la SHAP es `Contribuciones.tsx`. Revisión de diseño:
   `/hallmark audit web/src` (sloplint con `--scope app --render`).
+- **Interfaz del administrador** (`/app/admin`, `blindaje/api_admin.py` → `/v1/admin/*`, identidad en `X-Admin` hasta
+  D2-01): supervisa y gobierna, **no revisa casos** (la revisión con `X-Admin` da 403). Datos en `blindaje/administracion.py`
+  (subclase de `Bitacora`; tablas en `audit.TABLAS_ADMIN`, creadas al arrancar en SQLite y Postgres; toda acción va a
+  `auditoria_admin`). Reglas y umbrales viven como **versiones** en `config_versiones` (`blindaje/configuracion.py`):
+  una sola activa, aplicada en caliente al motor (y a OPA con `PUT /v1/data/blindaje_cfg`) y copiada a
+  `policies/data.json` + `models/thresholds.json`; un hilo por proceso sincroniza cada `BLINDAJE_ADMIN_SYNC_S` y vence
+  campañas y entradas de la lista. Un modelo nuevo registra su base desde los archivos. Cambios: propuesta → simulación
+  en agosto (`blindaje/simulacion.py`, `models/simulacion_agosto.pkl` que escribe `train.py`; nunca sep–oct) →
+  aprobación de otro administrador (`solicitudes`, 409 si la base cambió). Modo campaña: un administrador, solo
+  endurece (`configuracion.es_mas_estricta`), ≤ 24 h, vuelve solo. Una regla se apaga con `reglas_inactivas` (Python y
+  Rego). Lista restrictiva con registro en `blindaje/lista.py`; quitar pide doble aprobación. Bloqueos: el
+  administrador los devuelve y los resuelve un analista distinto (`POST /v1/analista/casos/{id}/bloqueo`). Los umbrales
+  solo salen por `/v1/admin/config`: el expediente y el hábeas data muestran versiones.
 - **Origen de una detención** (`cola.origen`): «reglas» solo si el modelo la dejaba pasar (aprobar/desafiar); si el modelo
   ya la retenía y una regla la subió a rechazar, es «modelo y reglas».
 - **Lista restrictiva desde la interfaz:** solo entran destinos que cumplen `datos.LISTABLE_RE` (cuentas y comercios);

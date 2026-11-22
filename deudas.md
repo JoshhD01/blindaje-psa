@@ -17,7 +17,20 @@ Esta lista recoge lo que el PLAN y el VSM nombran y que **no** quedó construido
 
 | ID | Deuda y evidencia | Rol | Esf. | Criterio de cierre | VSM | Estado |
 |---|---|---|---|---|---|---|
-| D2-01 | **El ingreso por código de Supabase falla y no está conectado a las interfaces.** Reportado el 2026-11-21: el código de verificación no funciona en el proyecto real (falta el mensaje exacto de *Logs → Auth*). Mientras tanto la interfaz de analistas (`web/`) y sus endpoints (`/v1/analista/*`) identifican al analista con la cabecera `X-Analista`, sin autenticación: solo es aceptable porque la API escucha en 127.0.0.1. Causas a revisar en orden: (1) el hook de access token falla y bloquea `verify` ("Error running hook"); (2) la plantilla sigue enviando el enlace y no `{{ .Token }}`; (3) el largo del código configurado no coincide con el que se teclea; (4) el CAPTCHA está activo y la prueba no envía `captchaToken`; (5) el código venció (*Email OTP Expiration*). | Seguridad + Backend | M | Ingreso de punta a punta con código en el proyecto real; la web pide el código y solo abre con rol `analista` (`mi_rol()`); la API verifica el JWT de Supabase en `/v1/analista/*` y deja de aceptar `X-Analista`; prueba automatizada del flujo. | 5, 6, 9 | Abierta |
+| D2-01 | **El ingreso por código de Supabase falla y no está conectado a las interfaces.** Reportado el 2026-11-21: el código de verificación no funciona en el proyecto real (falta el mensaje exacto de *Logs → Auth*). Mientras tanto la interfaz de analistas (`web/`) y sus endpoints (`/v1/analista/*`) identifican al analista con la cabecera `X-Analista`, sin autenticación: solo es aceptable porque la API escucha en 127.0.0.1. Causas a revisar en orden: (1) el hook de access token falla y bloquea `verify` ("Error running hook"); (2) la plantilla sigue enviando el enlace y no `{{ .Token }}`; (3) el largo del código configurado no coincide con el que se teclea; (4) el CAPTCHA está activo y la prueba no envía `captchaToken`; (5) el código venció (*Email OTP Expiration*). | Seguridad + Backend | M | Ingreso de punta a punta con código en el proyecto real; la web pide el código y solo abre con rol `analista` (`mi_rol()`); la API verifica el JWT de Supabase en `/v1/analista/*` y `/v1/admin/*` (rol `administrador`) y deja de aceptar `X-Analista` y `X-Admin`; prueba automatizada del flujo. | 5, 6, 9 | Abierta |
+
+## Interfaz del administrador (2026-11-22, rama `admin`)
+
+Construida en `/app/admin` (`blindaje/api_admin.py`, `blindaje/administracion.py`, `blindaje/configuracion.py`,
+`blindaje/simulacion.py`, `blindaje/lista.py`, `web/src/pages/admin/`). Lo que quedó pendiente:
+
+| ID | Deuda y evidencia | Rol | Esf. | Criterio de cierre | VSM | Estado |
+|---|---|---|---|---|---|---|
+| D2-02 | **Cuentas y roles es una maqueta.** La pantalla muestra datos de ejemplo con los controles deshabilitados; las funciones existen en Supabase (`asignar_rol`, suspender, dominios bloqueados, `auditoria_cuentas`) pero la web no las llama. Depende de D2-01. | Seguridad + Producto/UX | M | La pantalla lista las cuentas reales, cambia roles y suspende con el JWT del administrador; las protecciones (último administrador, no auto-suspenderse) se ven como errores legibles. | 9 | Abierta |
+| D2-03 | **La doble aprobación se apoya en un nombre libre.** Con `X-Admin` sin verificar, una misma persona puede proponer como «ana» y aprobar como «luis». Aceptable solo en 127.0.0.1. Depende de D2-01. | Seguridad | S | Proponente y aprobador salen del JWT; prueba que rechaza aprobar con la misma identidad. | 9 | Abierta |
+| D2-04 | **Recargar el snapshot (modo pruebas) borra lo que la administración agregó a la lista restrictiva en el estado vivo.** El registro (`lista_restrictiva`) lo conserva, pero el motor deja de consultarlo hasta que se vuelva a agregar. Es a propósito para que el puente mida sep–oct sin contaminar. | Backend | S | Documentado en la guía de la demo, o un botón «volver a aplicar el registro» en Lista. | 8 | Abierta |
+| D2-05 | **La simulación usa solo agosto y sale de `train.py`.** `models/simulacion_agosto.pkl` existe solo tras reentrenar; sin él la pantalla muestra los cambios pero no las métricas. | ML | S | `python -m blindaje.train` en la guía de arranque; el CI genera el archivo o la prueba lo crea sintético (ya lo hace). | 7 | Abierta |
+| D2-06 | **El render de sloplint (Hallmark) no corre en este equipo** (falta `puppeteer-core`). La auditoría del 2026-11-22 se hizo con el lint estático y capturas a mano; el waiver 39b de `app.css` viene rechazado desde antes de esta rama. | Producto/UX | S | `HALLMARK_PUPPETEER` configurado y `sloplint --render --scope app` sin FAIL; waiver 39b reescrito con palabras de la página. | 8 | Abierta |
 
 ## Deudas del MVP (Fase 1)
 
@@ -97,6 +110,10 @@ Estaban en la lista de Fase 1, pero su propia descripción las ubicaba más adel
 | Chaos Mesh | Pruebas de resiliencia | Solo la degradación de OPA (si no responde en 50 ms, decide el modelo con `reglas_ok=false`) | 5 |
 
 ## Registro de cambios
+
+- **2026-11-22:** interfaz del administrador (rama `admin`): reglas y umbrales con simulación en agosto y doble
+  aprobación, modo campaña, lista restrictiva con registro, equipo y bloqueos devueltos, modelo, operación y
+  cumplimiento (expediente, hábeas data, auditoría). Cuentas y roles queda en maqueta (D2-02). Nuevas D2-02 a D2-06.
 
 - **2026-11-21 (cierre):** las 15 deudas de Fase 1 cerradas, cada una con prueba o medición. D1-03 resultó un
   problema de presentación (el modelo estaba bien); D1-15 mostró que la latencia de Locust es del propio cliente.
