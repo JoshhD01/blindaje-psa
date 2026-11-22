@@ -252,6 +252,7 @@ textarea.control { height: auto; min-height: 88px; padding: var(--space-xs) var(
 
 /* ───────────── Rejillas de las pantallas ───────────── */
 .fila-principal { display: grid; gap: var(--space-xl); grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); align-items: start; }
+.fila-principal.grafica-primero { grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); }
 .fila-mitades { display: grid; gap: var(--space-xl); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
 .fila-tercios { display: grid; gap: var(--space-xl); grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
 .fila-caso { display: grid; gap: var(--space-xl); grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
@@ -284,6 +285,7 @@ ol.lista { list-style: decimal; padding-left: var(--space-lg); margin: 0; }
 @media (max-width: 40rem) {
   .cambio { white-space: normal; }
   .dl-filas dd { overflow-wrap: anywhere; }
+  .dl-filas dt { white-space: normal; }
   .conteo { flex-direction: column; justify-content: center; align-items: flex-start; gap: 0; height: 56px; padding: 0 var(--space-sm); }
   .marca span { display: none; }
   .hoja { padding-top: var(--space-lg); }

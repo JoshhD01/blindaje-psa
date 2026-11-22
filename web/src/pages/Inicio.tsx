@@ -170,16 +170,8 @@ function Cifras({ r }: { r: Resumen }) {
     ["Latencia p99", m.latencia_p99_ms == null ? SIN_DATO : fmtMs(m.latencia_p99_ms), <Cambio r={r} actual={m.latencia_p99_ms} anterior={a?.latencia_p99_ms} sentido="bajo-es-mejor" formato={fmtMs} />],
   ];
   return (
-    <div>
-      <div className="etiqueta flex items-center gap-2">
-        Detenidas para analistas
-        <Ayuda titulo="Detenidas">Operaciones retenidas o rechazadas en el periodo. Son las que llegan a los casos por revisar. Más detenidas suele significar más intentos de fraude.</Ayuda>
-      </div>
-      <div className="mt-2 flex flex-wrap items-baseline gap-3">
-        <span className="cifra-lider num">{miles(m.detenidas)}</span>
-        <Cambio r={r} actual={m.detenidas} anterior={a?.detenidas} sentido="bajo-es-mejor" />
-      </div>
-      <dl className="dl-filas num mt-6">
+    <Panel titulo="Cifras del periodo" der={r.periodo && BASE_CORTA[r.periodo.id] ? <span>cambio vs {BASE_CORTA[r.periodo.id]}</span> : null}>
+      <dl className="dl-filas num" style={{ marginTop: "calc(-1 * var(--space-xs))" }}>
         {filas.map(([k, v, c]) => (
           <div key={k}>
             <dt>{k}</dt>
@@ -190,7 +182,17 @@ function Cifras({ r }: { r: Resumen }) {
           </div>
         ))}
       </dl>
-    </div>
+      <div className="mt-6">
+        <div className="etiqueta flex items-center gap-2">
+          Detenidas para analistas
+          <Ayuda titulo="Detenidas">Operaciones retenidas o rechazadas en el periodo. Son las que llegan a los casos por revisar. Más detenidas suele significar más intentos de fraude.</Ayuda>
+        </div>
+        <div className="mt-2 flex flex-wrap items-baseline gap-3">
+          <span className="cifra-lider num">{miles(m.detenidas)}</span>
+          <Cambio r={r} actual={m.detenidas} anterior={a?.detenidas} sentido="bajo-es-mejor" />
+        </div>
+      </div>
+    </Panel>
   );
 }
 
@@ -489,8 +491,7 @@ export function Inicio() {
                 </span>
               )}
             </div>
-            <div className="fila-principal">
-              <Cifras r={r} />
+            <div className="fila-principal grafica-primero">
               <Panel titulo={porHora ? "Detenidas por hora" : "Detenidas por día"} der={<span>retenidas y rechazadas; en cobalto, el tramo más reciente</span>}>
                 {serie.length ? (
                   <Barras
@@ -507,17 +508,18 @@ export function Inicio() {
                   <p className="vacio">Todavía no hay decisiones en la bitácora.</p>
                 )}
               </Panel>
+              <Cifras r={r} />
             </div>
           </section>
 
           <div className={porHora ? "fila-mitades" : "fila-tercios"}>
+            {!porHora && <PorHora r={r} />}
             <Razones r={r} />
             <PorTipo r={r} />
-            {!porHora && <PorHora r={r} />}
           </div>
           <div className="fila-mitades">
-            <Reparto r={r} />
             <Latencia r={r} />
+            <Reparto r={r} />
           </div>
           <Evaluacion r={r} />
           {r.motor.sin_motor_de_reglas > 0 && (
