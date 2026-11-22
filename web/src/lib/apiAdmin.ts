@@ -161,3 +161,37 @@ export const apiAdmin = {
   terminarCampana: () => pedir<{ terminada: string; activa: string }>("/v1/admin/campana", { method: "DELETE" }),
   revisarCampana: (id: number, nota: string) => pedir<{ id: number }>(`/v1/admin/campana/${id}/revisada`, post({ nota })),
 };
+
+// ───────────── lista restrictiva ─────────────
+
+export interface EntradaLista {
+  destino: string;
+  origen: "caso" | "api" | "manual" | "historial";
+  agregado_por: string | null;
+  creado_en: number | null;
+  id_transaccion: string | null;
+  motivo: string | null;
+  reportes: number;
+  vence_en: number | null;
+  en_estado: boolean;
+  retiro_pendiente: number | null;
+}
+
+export interface Retirado {
+  id: number;
+  destino: string;
+  origen: string;
+  agregado_por: string | null;
+  creado_en: number;
+  quitado_en: number;
+  quitado_por: string;
+  motivo_retiro: string | null;
+}
+
+export const apiLista = {
+  ver: () => pedir<{ vigentes: EntradaLista[]; retirados: Retirado[]; total: number }>("/v1/admin/lista"),
+  agregar: (destino: string, motivo: string, vence_dias: number | null) =>
+    pedir<{ id: number; destino: string }>("/v1/admin/lista", { method: "POST", body: JSON.stringify({ destino, motivo, vence_dias }) }),
+  proponerQuitar: (destino: string, justificacion: string) =>
+    pedir<Solicitud>("/v1/admin/lista/quitar", { method: "POST", body: JSON.stringify({ destino, justificacion }) }),
+};

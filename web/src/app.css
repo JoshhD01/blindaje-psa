@@ -282,6 +282,7 @@ ol.lista { list-style: decimal; padding-left: var(--space-lg); margin: 0; }
 .banda-campana { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-md); margin-bottom: var(--space-xl); padding: var(--space-md) var(--space-lg); background: var(--color-paper-3); border: var(--rule-bar) solid var(--color-ink); border-left: 8px solid var(--color-accent-2); }
 .banda-campana > div { display: grid; gap: var(--space-2xs); min-width: 0; flex: 1 1 420px; }
 .fila-caso.ancha { grid-template-columns: minmax(0, 1fr) 440px; }
+.lado-fijo { position: sticky; top: calc(var(--barra) + var(--space-lg)); }
 .parametros { display: grid; gap: var(--space-md) var(--space-lg); grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 .campo.cambiado .control { border-color: var(--color-accent); }
 .reglas-admin { list-style: none; margin: 0; padding: 0; }
@@ -324,7 +325,7 @@ ol.lista { list-style: decimal; padding-left: var(--space-lg); margin: 0; }
   .solo-movil, .btn.solo-movil { display: inline-flex; }
   .buscar { max-width: none; }
   .fila-principal, .fila-mitades, .fila-tercios, .fila-caso, .fila-caso.ancha { grid-template-columns: minmax(0, 1fr); }
-  .fila-caso aside { position: static !important; }
+  .fila-caso aside, .lado-fijo { position: static !important; }
   .estado .identidad { margin-left: 0; }
   .ocultar-movil { display: none; }
 }

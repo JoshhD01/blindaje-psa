@@ -281,3 +281,62 @@ def test_reentrenar_registra_una_base_nueva(cliente):
     conf.sincronizar()
     activa = cliente.get("/v1/admin/config").json()["activa"]
     assert activa["origen"] == "base" and activa["version_modelo"] == "v-nuevo" and activa["version"] == "base-2"
+
+
+# ───────────── lista restrictiva ─────────────
+
+def destinos(c):
+    return {f["destino"]: f for f in c.get("/v1/admin/lista").json()["vigentes"]}
+
+
+def test_lista_registra_caso_api_y_manual(cliente):
+    # Analista confirma fraude: el destino entra con el caso
+    r = cliente.post("/v1/analista/casos/T-MODELO/revision", json={"etiqueta": "fraude_confirmado", "nota": "cliente no la reconoce"},
+                     headers={"X-Analista": "luis", "X-Admin": ""})
+    assert r.status_code == 200 and r.json()["destino_en_lista"] == "EXT2"
+    cliente.post("/v1/lista", json={"destino": "COM77"})
+    m = cliente.post("/v1/admin/lista", json={"destino": "c09999", "motivo": "reporte de la Fiscalía", "vence_dias": 30})
+    assert m.status_code == 200 and m.json()["destino"] == "C09999"
+    d = destinos(cliente)
+    assert d["EXT2"]["origen"] == "caso" and d["EXT2"]["id_transaccion"] == "T-MODELO" and d["EXT2"]["agregado_por"] == "luis"
+    assert d["COM77"]["origen"] == "api"
+    assert d["C09999"]["origen"] == "manual" and d["C09999"]["vence_en"] is not None
+    assert d["EXT-HISTORICO"]["origen"] == "historial" and d["EXT-HISTORICO"]["en_estado"]
+    assert {"EXT2", "COM77", "C09999"} <= api.app.state.engine.store.lista
+
+
+def test_cajero_no_entra_a_la_lista(cliente):
+    r = cliente.post("/v1/admin/lista", json={"destino": "CAJ032", "motivo": "no debería poder entrar"})
+    assert r.status_code == 422 and "cajero" not in api.app.state.engine.store.lista
+
+
+def test_quitar_de_la_lista_pide_doble_aprobacion(cliente):
+    cliente.post("/v1/admin/lista", json={"destino": "EXT555", "motivo": "reportado por otra entidad"})
+    assert cliente.post("/v1/admin/lista/quitar", json={"destino": "NADA1", "justificacion": "no está en la lista"}).status_code == 404
+    s = cliente.post("/v1/admin/lista/quitar", json={"destino": "ext555", "justificacion": "el cliente demostró que es legítima"})
+    assert s.status_code == 200 and s.json()["tipo"] == "quitar_lista"
+    repetida = cliente.post("/v1/admin/lista/quitar", json={"destino": "EXT555", "justificacion": "otra vez lo mismo"})
+    assert repetida.status_code == 409
+    assert destinos(cliente)["EXT555"]["retiro_pendiente"] == s.json()["id"]
+    assert cliente.post(f"/v1/admin/solicitudes/{s.json()['id']}/aprobar", json={}).status_code == 409   # propia
+    ok = cliente.post(f"/v1/admin/solicitudes/{s.json()['id']}/aprobar", json={}, headers=como(cliente, "luis"))
+    assert ok.status_code == 200 and ok.json()["destino"] == "EXT555"
+    assert "EXT555" not in api.app.state.engine.store.lista and "EXT555" not in destinos(cliente)
+    retirado = cliente.get("/v1/admin/lista").json()["retirados"][0]
+    assert retirado["destino"] == "EXT555" and retirado["quitado_por"] == "luis"
+
+
+def test_quitar_un_destino_del_historial(cliente):
+    s = cliente.post("/v1/admin/lista/quitar", json={"destino": "EXT-HISTORICO", "justificacion": "falso positivo del histórico"}).json()
+    cliente.post(f"/v1/admin/solicitudes/{s['id']}/aprobar", json={}, headers=como(cliente, "luis"))
+    assert "EXT-HISTORICO" not in api.app.state.engine.store.lista
+    assert cliente.get("/v1/admin/lista").json()["retirados"][0]["origen"] == "historial"
+
+
+def test_lista_vence_sola(cliente):
+    cliente.post("/v1/admin/lista", json={"destino": "COM888", "motivo": "bloqueo temporal por quincena", "vence_dias": 1})
+    from blindaje.administracion import Administracion
+    Administracion(SqliteSink(config.SQLITE_PATH))._cambiar("UPDATE lista_restrictiva SET vence_en = 1 WHERE destino = 'COM888'")
+    api.app.state.lista.vencer()
+    assert "COM888" not in api.app.state.engine.store.lista
+    assert cliente.get("/v1/admin/lista").json()["retirados"][0]["quitado_por"] == "sistema"

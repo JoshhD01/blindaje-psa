@@ -238,7 +238,11 @@ def revisar(id_transaccion: str, rev: Revision, request: Request, quien: Analist
     destino = str(caso_["id_destino"])
     a_lista = rev.etiqueta == "fraude_confirmado" and re.match(LISTABLE_RE, destino) is not None
     if a_lista:
-        request.app.state.engine.lista(destino)
+        registro = getattr(request.app.state, "lista", None)
+        if registro is not None:
+            registro.agregar(destino, "caso", quien, rev.nota, caso_["id_transaccion"])
+        else:
+            request.app.state.engine.lista(destino)
     return {"id_transaccion": caso_["id_transaccion"], "etiqueta": rev.etiqueta, "analista": quien,
             "bloqueo_cuenta": rev.bloquear_cuenta, "id_cliente": caso_["id_cliente"],
             "destino_en_lista": destino if a_lista else None}

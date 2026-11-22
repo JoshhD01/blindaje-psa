@@ -9,6 +9,7 @@ mientras tanto la API solo escucha en 127.0.0.1).
 """
 from __future__ import annotations
 
+import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -27,6 +28,7 @@ from blindaje.configuracion import (
     cambios,
     validar,
 )
+from blindaje.lista import DestinoNoListable, ListaRestrictiva
 from blindaje.rules import RULE_ACCION, RULE_TEXT
 
 router = APIRouter(prefix="/v1/admin", tags=["administración"])
@@ -200,8 +202,16 @@ def _aprobar_config(s: dict, request: Request, quien: str) -> dict:
     return {"version": v["version"], "aviso_disco": conf.aviso_disco}
 
 
-# Qué hace aprobar cada tipo de solicitud (la lista restrictiva agrega el suyo)
-APLICAR = {"config": _aprobar_config}
+def _aprobar_quitar_lista(s: dict, request: Request, quien: str) -> dict:
+    destino = s["propuesta"]["destino"]
+    request.app.state.lista.quitar(destino, quien, s["justificacion"])
+    Administracion(request.app.state.engine.audit.sink).auditar(quien, "quitar_lista", destino,
+                                                                 {"solicitud": s["id"], "propuso": s["propuesto_por"]})
+    return {"destino": destino}
+
+
+# Qué hace aprobar cada tipo de solicitud
+APLICAR = {"config": _aprobar_config, "quitar_lista": _aprobar_quitar_lista}
 
 
 @router.post("/solicitudes/{id_}/aprobar")
@@ -274,3 +284,59 @@ def revisar_campana(id_: int, r: RevisionCampana, conf: ConfDep, quien: AdminDep
 def auditoria(adm: AdmDep, _quien: AdminDep, quien: str = "", accion: str = "", objeto: str = "",
               limite: Annotated[int, Query(ge=1, le=1000)] = 300):
     return {"acciones": adm.acciones_auditadas(), "registros": adm.auditoria(quien, accion, objeto, limite)}
+
+
+
+# ───────────── lista restrictiva ─────────────
+
+def lista_dep(request: Request) -> ListaRestrictiva:
+    lst = getattr(request.app.state, "lista", None)
+    if lst is None:
+        raise HTTPException(503, "La API corre sin bitácora: la lista no tiene registro")
+    return lst
+
+
+ListaDep = Annotated[ListaRestrictiva, Depends(lista_dep)]
+
+
+class AgregarLista(BaseModel):
+    destino: str = Field(min_length=3, max_length=40)
+    motivo: str = Field(min_length=10, max_length=1000)
+    vence_dias: int | None = Field(default=None, ge=1, le=365)
+
+
+class QuitarLista(BaseModel):
+    destino: str = Field(min_length=3, max_length=40)
+    justificacion: str = Field(min_length=10, max_length=1000)
+
+
+@router.get("/lista")
+def ver_lista(lst: ListaDep, adm: AdmDep, _quien: AdminDep):
+    pendientes = {s["objeto"]: s["id"] for s in adm.solicitudes(estado="pendiente", tipo="quitar_lista")}
+    vigentes = lst.vigentes()
+    for f in vigentes:
+        f["retiro_pendiente"] = pendientes.get(f["destino"])
+    return {"vigentes": vigentes, "retirados": lst.retirados(), "total": len(vigentes)}
+
+
+@router.post("/lista")
+def agregar_lista(a: AgregarLista, lst: ListaDep, adm: AdmDep, quien: AdminDep):
+    vence = time.time() + a.vence_dias * 86_400 if a.vence_dias else None
+    try:
+        id_ = lst.agregar(a.destino, "manual", quien, a.motivo.strip(), vence_en=vence)
+    except DestinoNoListable as e:
+        raise HTTPException(422, str(e)) from None
+    adm.auditar(quien, "agregar_lista", a.destino.strip().upper(), {"motivo": a.motivo, "vence_dias": a.vence_dias})
+    return {"id": id_, "destino": a.destino.strip().upper(), "vence_en": vence}
+
+
+@router.post("/lista/quitar")
+def proponer_quitar(q: QuitarLista, lst: ListaDep, adm: AdmDep, quien: AdminDep):
+    destino = q.destino.strip().upper()
+    if not lst.en_lista(destino):
+        raise HTTPException(404, f"{destino} no está en la lista restrictiva")
+    if any(s["objeto"] == destino for s in adm.solicitudes(estado="pendiente", tipo="quitar_lista")):
+        raise HTTPException(409, f"Ya hay una solicitud pendiente para quitar {destino}")
+    id_ = adm.proponer("quitar_lista", destino, {"destino": destino}, q.justificacion.strip(), quien)
+    adm.auditar(quien, "proponer_quitar_lista", destino, {"solicitud": id_})
+    return adm.solicitud(id_)

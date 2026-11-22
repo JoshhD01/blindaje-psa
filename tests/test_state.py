@@ -159,3 +159,20 @@ def test_valkey_recarga_desde_snapshot(valkey_store, tmp_path):
     assert valkey_store.read("C-PRUEBA", "EXT-PRUEBA") == (None, None, False)
     assert valkey_store.read("C1", "x")[0] == _como_json(m.clients["C1"])
     assert valkey_store.read("C1", "EXT1")[2] is True
+
+
+def test_memoria_quitar_de_la_lista():
+    m = MemoryStore(APERTURA)
+    m.add_lista("EXT9")
+    m.add_lista("COM1")
+    m.quitar_lista("EXT9")
+    m.quitar_lista("NO-ESTA")             # quitar lo que no está no falla
+    assert m.miembros_lista() == {"COM1"} and m.read("C1", "EXT9")[2] is False
+
+
+@pytest.mark.integracion
+def test_valkey_quitar_de_la_lista(valkey_store):
+    valkey_store.add_lista("EXT9")
+    valkey_store.add_lista("COM1")
+    valkey_store.quitar_lista("EXT9")
+    assert valkey_store.miembros_lista() == {"COM1"} and valkey_store.read("C1", "EXT9")[2] is False

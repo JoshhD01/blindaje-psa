@@ -83,3 +83,7 @@ class BlindajeEngine:
 
     def lista(self, destino: str) -> None:
         self.store.add_lista(destino)
+
+    def quitar_lista(self, destino: str) -> None:
+        """Solo desde la administración, con doble aprobación (blindaje/lista.py)."""
+        self.store.quitar_lista(destino)

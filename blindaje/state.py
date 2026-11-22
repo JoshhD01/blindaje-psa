@@ -52,6 +52,12 @@ class MemoryStore:
     def add_lista(self, dest: str) -> None:
         self.lista.add(dest)
 
+    def quitar_lista(self, dest: str) -> None:
+        self.lista.discard(dest)
+
+    def miembros_lista(self) -> set[str]:
+        return set(self.lista)
+
     # --- snapshot
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -146,6 +152,12 @@ class ValkeyStore:
 
     def add_lista(self, dest: str) -> None:
         self.r.sadd("lista", dest)
+
+    def quitar_lista(self, dest: str) -> None:
+        self.r.srem("lista", dest)
+
+    def miembros_lista(self) -> set[str]:
+        return {m.decode() if isinstance(m, bytes) else m for m in self.r.smembers("lista")}
 
     def replace_with(self, mem: MemoryStore) -> None:
         """Reemplaza todo el estado de esta base de Valkey por el de un MemoryStore."""

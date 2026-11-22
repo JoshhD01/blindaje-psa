@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CASE_DIR = ROOT / "Caso_de_estudio_Yuma_Pay"
 DATA_DIR = Path(os.getenv("BLINDAJE_DATA_DIR", CASE_DIR / "03_Datos"))
 MODELS_DIR = Path(os.getenv("BLINDAJE_MODELS_DIR", ROOT / "models"))
-POLICIES_DIR = ROOT / "policies"
+POLICIES_DIR = Path(os.getenv("BLINDAJE_POLICIES_DIR", ROOT / "policies"))
 CONFIG_DIR = ROOT / "config"
 
 

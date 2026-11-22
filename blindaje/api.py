@@ -27,6 +27,7 @@ from blindaje.audit import AuditLog
 from blindaje.configuracion import Configurador
 from blindaje.engine import BlindajeEngine
 from blindaje.features import TIPOS_DESTINO, TIPOS_OPERACION
+from blindaje.lista import ListaRestrictiva, listable
 
 LAT = Histogram("blindaje_decision_seconds", "Latencia de la decisión",
                 buckets=(.001, .0025, .005, .01, .025, .05, .1, .2, .3, .5, 1))
@@ -99,8 +100,11 @@ async def lifespan(_app: FastAPI):
         conf.sincronizar()
     except Exception as e:  # la API decide igual con la configuración de los archivos
         print(f"[admin] no se pudo sincronizar la configuración al arrancar: {e}")
+    lista_ = ListaRestrictiva(conf.adm, engine)
+    conf.tareas.append(lista_.vencer)
     conf.iniciar(config.ADMIN_SYNC_S)
     _app.state.configurador = conf
+    _app.state.lista = lista_
     print(f"BLINDAJE PSA listo · modelo {engine.scorer.version} · estado {engine.store.backend} · "
           f"reglas {engine.rules.version}")
     yield
@@ -136,7 +140,11 @@ async def eventos(evs: Evento | list[Evento]):
 
 @app.post("/v1/lista")
 async def lista(item: Lista):
-    engine.lista(item.destino)
+    registro = getattr(app.state, "lista", None)
+    if registro is not None and listable(item.destino):
+        registro.agregar(item.destino, "api", "api")       # queda en el registro de la administración
+    else:
+        engine.lista(item.destino)
     return {"agregado": item.destino}
 
 
