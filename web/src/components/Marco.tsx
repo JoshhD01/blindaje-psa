@@ -60,8 +60,9 @@ export function Marco({ children }: { children: ReactNode }) {
   const [busqueda, setBusqueda] = useState("");
   const navegar = useNavigate();
   const { pathname } = useLocation();
-  const resumen = useQuery({ queryKey: ["resumen", incluirPruebas, "todo"], queryFn: () => api.resumen(incluirPruebas, "todo"), staleTime: 15_000 });
-  const pendientes = resumen.data?.cola.pendientes;
+  // Solo el número de pendientes: la consulta liviana de la cola, no el resumen completo
+  const cola = useQuery({ queryKey: ["pendientes", incluirPruebas], queryFn: () => api.casos({ limite: 1, incluir_pruebas: incluirPruebas }), staleTime: 15_000 });
+  const pendientes = cola.data?.conteos.todos;
 
   const buscar = (e: FormEvent) => {
     e.preventDefault();

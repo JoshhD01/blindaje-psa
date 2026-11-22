@@ -167,6 +167,7 @@ a { color: inherit; text-decoration: none; }
 .btn svg { width: 16px; height: 16px; stroke-width: 1.6; }
 .btn.primario { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
 .btn.primario:hover { opacity: .9; }
+.btn.primario:disabled { background: var(--raised); color: var(--faint); border-color: var(--border); opacity: 1; }
 .btn.peligro { color: var(--negative); border-color: color-mix(in srgb, var(--negative) 45%, var(--control)); }
 .btn.texto { border-color: transparent; background: none; padding: 0 6px; color: var(--muted); }
 .btn.texto:hover { color: var(--text); }
@@ -298,9 +299,9 @@ ol.lista { list-style: decimal; padding-left: 20px; margin: 0; }
 
 /* ───────────── Periodo del inicio ───────────── */
 .segmentado { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: var(--raised); border: 1px solid var(--border); }
-.segmentado button { height: 30px; padding: 0 14px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-weight: 500; cursor: pointer; white-space: nowrap; }
+.segmentado button { height: 30px; padding: 0 14px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); font-weight: 500; cursor: pointer; white-space: nowrap; }
 .segmentado button:hover { color: var(--text); }
-.segmentado button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+.segmentado button[aria-checked="true"] { background: var(--surface); color: var(--text); border-color: var(--border); }
 .franja.seis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 @media (max-width: 1100px) {
   .franja.seis { grid-template-columns: repeat(3, minmax(0, 1fr)); }

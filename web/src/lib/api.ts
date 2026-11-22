@@ -227,8 +227,8 @@ function consulta(f: FiltrosCola): string {
 }
 
 export const api = {
-  resumen: (incluirPruebas: boolean, periodo: PeriodoId = "todo") =>
-    pedir<Resumen>(`/v1/analista/resumen?periodo=${periodo}${incluirPruebas ? "&incluir_pruebas=true" : ""}`),
+  resumen: (incluirPruebas: boolean, periodo: PeriodoId = "todo", fresco = false) =>
+    pedir<Resumen>(`/v1/analista/resumen?periodo=${periodo}${incluirPruebas ? "&incluir_pruebas=true" : ""}${fresco ? "&fresco=true" : ""}`),
   casos: (f: FiltrosCola) => pedir<Cola>(`/v1/analista/casos${consulta(f)}`),
   caso: (id: string) => pedir<CasoDetalle>(`/v1/analista/casos/${encodeURIComponent(id)}`),
   revisar: (id: string, cuerpo: { etiqueta: Etiqueta; bloquear_cuenta: boolean; confirmacion: boolean; nota: string }) =>

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -6,7 +6,7 @@ import { Ayuda, ErrorBloque, Esqueleto, Panel, PillDecision } from "../component
 import { Grafica } from "../components/Grafica";
 import { api, type PeriodoId, type Resumen } from "../lib/api";
 import { contar, decimal, diaCorto, miles, pesos, pesosCortos, porcentaje, probabilidad } from "../lib/formato";
-import { cambio, enFrase, esPeriodo, PERIODOS, rangoTexto, type Sentido } from "../lib/periodo";
+import { BASE_CORTA, cambio, enFrase, esPeriodo, PERIODOS, rangoTexto, type Sentido } from "../lib/periodo";
 import { usePreferencias } from "../lib/preferencias";
 
 const fmtEntero = (v: number) => miles(v);
@@ -15,8 +15,8 @@ const MADRUGADA = [0, 1, 2, 3, 4];
 
 /** El cambio frente al periodo anterior, coloreado solo si es bueno o malo. */
 function Cambio({ actual, anterior, sentido, r, formato }: { actual: number | null; anterior: number | null | undefined; sentido: Sentido; r: Resumen; formato?: (n: number) => string }) {
-  const nombre = r.periodo?.anterior?.nombre;
-  const c = nombre ? cambio(actual, anterior, sentido, nombre, formato) : null;
+  const base = r.periodo ? BASE_CORTA[r.periodo.id] : null;
+  const c = base ? cambio(actual, anterior, sentido, base, formato) : null;
   if (!c) return null;
   const color = c.tono === "malo" ? "var(--negative)" : c.tono === "bueno" ? "var(--positive)" : "var(--muted)";
   return (
@@ -90,7 +90,7 @@ function Franja({ r }: { r: Resumen }) {
     },
   ];
   return (
-    <div className="franja seis mb-6">
+    <div className="franja seis">
       {celdas.map((c) => (
         <div key={c.nombre}>
           <div className="etiqueta flex items-center gap-1.5">
@@ -427,6 +427,14 @@ export function Inicio() {
     staleTime: 15_000,
     placeholderData: (anterior) => anterior,
   });
+  const cliente = useQueryClient();
+  const refrescar = useMutation({
+    mutationFn: () => api.resumen(incluirPruebas, periodo, true),
+    onSuccess: (datos) => {
+      cliente.setQueryData(["resumen", incluirPruebas, periodo], datos);
+      cliente.invalidateQueries({ queryKey: ["pendientes"] });
+    },
+  });
   const r = q.data;
   const p = r?.periodo;
   const serie = r?.serie ?? [];
@@ -444,7 +452,7 @@ export function Inicio() {
           <p className="sub">{r ? <Hallazgo r={r} /> : "Cargando la bitácora…"}</p>
         </div>
         <div className="acciones">
-          <button className="btn icono" aria-label="Actualizar" onClick={() => q.refetch()} disabled={q.isFetching}>
+          <button className="btn icono" aria-label="Actualizar con los datos más recientes" onClick={() => refrescar.mutate()} disabled={q.isFetching || refrescar.isPending}>
             <RefreshCw />
           </button>
           <button className="btn primario" disabled={!r?.cola.primeros.length} onClick={() => r && navegar(`/casos/${r.cola.primeros[0].id_transaccion}`)}>

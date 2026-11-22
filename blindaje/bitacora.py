@@ -15,6 +15,7 @@ from blindaje.audit import SqliteSink
 from blindaje.cola import filtro_sql_pruebas
 
 DETENIDAS = ("retener", "rechazar")
+CACHE_S = 15.0     # las métricas del inicio toleran unos segundos de desfase; cambiar de periodo no relee la base
 ETIQUETAS = ("legitima", "fraude_confirmado")
 
 
@@ -124,10 +125,19 @@ class Bitacora:
 
     # ───────────── datos para las métricas por periodo (blindaje/metricas.py) ─────────────
 
-    def decisiones(self, incluir_pruebas: bool = False) -> pd.DataFrame:
+    _cache: dict = {}
+
+    def decisiones(self, incluir_pruebas: bool = False, fresco: bool = False) -> pd.DataFrame:
+        """Todas las decisiones (para las métricas por periodo), en caché CACHE_S segundos por bitácora."""
+        clave = (str(getattr(self.sink, "path", None) or getattr(self.sink, "url", "")), incluir_pruebas)
+        guardado = Bitacora._cache.get(clave)
+        if guardado and not fresco and time.monotonic() - guardado[0] < CACHE_S:
+            return guardado[1]
         filtro, params = filtro_sql_pruebas("id_transaccion", incluir_pruebas)
-        return self._consulta("SELECT fecha_hora, decision, latencia_ms, reglas_ok, tipo_operacion, monto_cop, razones, "
-                              "reglas FROM decisiones WHERE 1=1" + filtro, params)
+        df = self._consulta("SELECT fecha_hora, decision, latencia_ms, reglas_ok, tipo_operacion, monto_cop, razones, "
+                            "reglas FROM decisiones WHERE 1=1" + filtro, params)
+        Bitacora._cache[clave] = (time.monotonic(), df)
+        return df
 
     def revisiones_con_fecha(self, incluir_pruebas: bool = False) -> pd.DataFrame:
         """Revisiones con la fecha de la operación revisada."""

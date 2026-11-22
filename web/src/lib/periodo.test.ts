@@ -12,8 +12,8 @@ describe("rango de fechas", () => {
 
 describe("cambio frente al periodo anterior", () => {
   it("más detenidas es malo; menos es bueno", () => {
-    expect(cambio(20, 9, "bajo-es-mejor", "ayer")).toEqual({ texto: "+11 frente a ayer", tono: "malo" });
-    expect(cambio(91, 113, "bajo-es-mejor", "los 7 días anteriores")).toEqual({ texto: "−22 frente a los 7 días anteriores", tono: "bueno" });
+    expect(cambio(20, 9, "bajo-es-mejor", "ayer")).toEqual({ texto: "+11 vs ayer", tono: "malo" });
+    expect(cambio(91, 113, "bajo-es-mejor", "7 días previos")).toEqual({ texto: "−22 vs 7 días previos", tono: "bueno" });
   });
 
   it("sin cambio es neutro y sin periodo anterior no hay cambio", () => {

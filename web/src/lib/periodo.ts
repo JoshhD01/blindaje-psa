@@ -34,19 +34,22 @@ export function rangoTexto(desde: string, hasta: string): string {
 export type Sentido = "bajo-es-mejor" | "alto-es-mejor" | "neutro";
 export type Tono = "bueno" | "malo" | "neutro";
 
+/** Base de comparación en pocas palabras, para que el cambio quepa en una línea. */
+export const BASE_CORTA: Record<PeriodoId, string | null> = { hoy: "ayer", semana: "7 días previos", mes: "30 días previos", todo: null };
+
 /** Cambio frente al periodo anterior, con el color que dice si es bueno o malo (no si sube o baja). */
 export function cambio(
   actual: number | null | undefined,
   anterior: number | null | undefined,
   sentido: Sentido,
-  nombreAnterior: string,
+  base: string,
   formato: (n: number) => string = miles,
 ): { texto: string; tono: Tono } | null {
   if (actual == null || anterior == null) return null;
   const d = actual - anterior;
-  if (d === 0) return { texto: `igual que ${nombreAnterior}`, tono: "neutro" };
-  if (anterior === 0) return { texto: `${conSigno(d, formato)} (${nombreAnterior}: 0)`, tono: sentido === "neutro" ? "neutro" : tonoDe(d, sentido) };
-  return { texto: `${conSigno(d, formato)} frente a ${nombreAnterior}`, tono: tonoDe(d, sentido) };
+  if (d === 0) return { texto: `igual que ${base}`, tono: "neutro" };
+  if (anterior === 0) return { texto: `${conSigno(d, formato)} (${base}: 0)`, tono: sentido === "neutro" ? "neutro" : tonoDe(d, sentido) };
+  return { texto: `${conSigno(d, formato)} vs ${base}`, tono: tonoDe(d, sentido) };
 }
 
 function tonoDe(d: number, sentido: Sentido): Tono {

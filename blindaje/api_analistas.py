@@ -110,9 +110,9 @@ def _resumen_caso(r: dict) -> dict:
 
 @router.get("/resumen")
 def resumen(bit: BitacoraDep, incluir_pruebas: bool = False,
-            periodo: Literal["hoy", "semana", "mes", "todo"] = "todo"):
+            periodo: Literal["hoy", "semana", "mes", "todo"] = "todo", fresco: bool = False):
     cola = _cola(bit, incluir_pruebas)
-    todas = bit.decisiones(incluir_pruebas)
+    todas = bit.decisiones(incluir_pruebas, fresco=fresco)
     revisiones = bit.revisiones_con_fecha(incluir_pruebas)
     v = metricas.ventana(todas["fecha_hora"], periodo)
     if v is None:
