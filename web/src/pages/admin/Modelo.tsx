@@ -20,7 +20,8 @@ function Comparacion({ m }: { m: VistaModelo }) {
     ["Monto de fraude protegido", ev?.motor_actual.monto_protegido_pct ?? m.prueba.motor_actual.monto_fraude_protegido_pct, ev?.blindaje.monto_protegido_pct ?? m.prueba.blindaje.monto_fraude_protegido_pct, false],
   ];
   return (
-    <table className="tabla">
+    <div className="desliza">
+    <table className="tabla" style={{ minWidth: 420 }}>
       <thead>
         <tr>
           <th>Septiembre y octubre</th>
@@ -43,6 +44,7 @@ function Comparacion({ m }: { m: VistaModelo }) {
         </tr>
       </tbody>
     </table>
+    </div>
   );
 }
 
@@ -135,7 +137,8 @@ export function Modelo() {
           </div>
           <div className="fila-mitades">
             <Panel titulo="Fraude detectado por modalidad">
-              <table className="tabla">
+              <div className="desliza">
+              <table className="tabla" style={{ minWidth: 420 }}>
                 <thead>
                   <tr>
                     <th>Modalidad</th>
@@ -153,9 +156,11 @@ export function Modelo() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </Panel>
             <Panel titulo="Precisión de las reglas en validación">
-              <table className="tabla">
+              <div className="desliza">
+              <table className="tabla" style={{ minWidth: 420 }}>
                 <thead>
                   <tr>
                     <th>Regla</th>
@@ -178,6 +183,7 @@ export function Modelo() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </Panel>
           </div>
           <Panel titulo="Equidad" der={<Ayuda titulo="Por qué se vigila un grupo">Un grupo marcado no prueba discriminación: pide revisar con más datos y con los mentores antes de concluir. Hoy se explica por cuentas más nuevas y montos más altos, no por variables de región.</Ayuda>}>

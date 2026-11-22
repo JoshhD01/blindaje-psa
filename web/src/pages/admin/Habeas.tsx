@@ -51,7 +51,8 @@ export function Habeas() {
           </Seccion>
           <Seccion titulo="Operaciones">
             {h.operaciones.length ? (
-              <table className="tabla">
+              <div className="desliza">
+              <table className="tabla" style={{ minWidth: 560 }}>
                 <thead>
                   <tr>
                     <th>Operación</th>
@@ -82,6 +83,7 @@ export function Habeas() {
                   ))}
                 </tbody>
               </table>
+              </div>
             ) : (
               <p className="muted">La bitácora no tiene operaciones de este cliente.</p>
             )}
