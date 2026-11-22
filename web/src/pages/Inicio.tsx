@@ -171,7 +171,15 @@ function Cifras({ r }: { r: Resumen }) {
   ];
   return (
     <Panel titulo="Cifras del periodo" der={r.periodo && BASE_CORTA[r.periodo.id] ? <span>cambio vs {BASE_CORTA[r.periodo.id]}</span> : null}>
-      <dl className="dl-filas num" style={{ marginTop: "calc(-1 * var(--space-xs))" }}>
+      <div className="etiqueta flex items-center gap-2">
+        Detenidas para analistas
+        <Ayuda titulo="Detenidas">Operaciones retenidas o rechazadas en el periodo. Son las que llegan a los casos por revisar. Más detenidas suele significar más intentos de fraude.</Ayuda>
+      </div>
+      <div className="mt-2 flex flex-wrap items-baseline gap-3">
+        <span className="cifra-lider num">{miles(m.detenidas)}</span>
+        <Cambio r={r} actual={m.detenidas} anterior={a?.detenidas} sentido="bajo-es-mejor" />
+      </div>
+      <dl className="dl-filas num mt-6">
         {filas.map(([k, v, c]) => (
           <div key={k}>
             <dt>{k}</dt>
@@ -182,16 +190,6 @@ function Cifras({ r }: { r: Resumen }) {
           </div>
         ))}
       </dl>
-      <div className="mt-6">
-        <div className="etiqueta flex items-center gap-2">
-          Detenidas para analistas
-          <Ayuda titulo="Detenidas">Operaciones retenidas o rechazadas en el periodo. Son las que llegan a los casos por revisar. Más detenidas suele significar más intentos de fraude.</Ayuda>
-        </div>
-        <div className="mt-2 flex flex-wrap items-baseline gap-3">
-          <span className="cifra-lider num">{miles(m.detenidas)}</span>
-          <Cambio r={r} actual={m.detenidas} anterior={a?.detenidas} sentido="bajo-es-mejor" />
-        </div>
-      </div>
     </Panel>
   );
 }
@@ -272,18 +270,19 @@ function PorHora({ r }: { r: Resumen }) {
   const total = horas.reduce((a, b) => a + b, 0);
   const madrugada = MADRUGADA.reduce((a, h) => a + (horas[h] ?? 0), 0);
   return (
-    <Panel titulo="A qué hora se detienen" der={total ? <span>{porcentaje((100 * madrugada) / total)} de madrugada</span> : null}>
+    <Panel titulo="Transacciones detenidas por hora del día" der={total ? <span>{porcentaje((100 * madrugada) / total)} de madrugada</span> : null}>
       {total ? (
         <>
           <Barras
-            etiquetas={horas.map((_, h) => `${String(h).padStart(2, "0")} h`)}
+            etiquetas={horas.map((_, h) => `${String(h).padStart(2, "0")}:00`)}
             valores={horas}
             resaltar={MADRUGADA}
             color="var(--color-chart-muted)"
             formato={fmtEntero}
+            unidad="transacciones detenidas"
             cada={6}
             alto={180}
-            descripcion="Operaciones detenidas por hora del día; la madrugada, de 00 a 04 h, en ámbar"
+            descripcion="Transacciones detenidas por hora del día; la madrugada, de 00 a 04 h, en ámbar"
           />
           <p className="small muted mt-3">En ámbar, de 00 a 04 h.</p>
         </>
@@ -347,7 +346,8 @@ function Latencia({ r }: { r: Resumen }) {
           etiquetas={s.map((x) => (porHora ? `${x.clave.slice(0, 2)} h` : diaCorto(x.clave)))}
           valores={s.map((x) => x.latencia_p99_ms)}
           referencia={{ valor: 300, nombre: "meta 300 ms" }}
-          formato={(v) => `${miles(v)} ms`}
+          formato={(v) => `${decimal(v, 1)} ms`}
+          unidad="latencia p99"
           alto={180}
           descripcion="Latencia p99 frente a la meta de 300 ms"
         />
@@ -492,17 +492,15 @@ export function Inicio() {
               )}
             </div>
             <div className="fila-principal grafica-primero">
-              <Panel titulo={porHora ? "Detenidas por hora" : "Detenidas por día"} der={<span>retenidas y rechazadas; en cobalto, el tramo más reciente</span>}>
+              <Panel titulo={porHora ? "Transacciones detenidas por hora" : "Transacciones detenidas por día"} der={<span>retenidas y rechazadas; pasa el cursor para ver cada cifra</span>}>
                 {serie.length ? (
-                  <Barras
-                    etiquetas={serie.map((s) => (porHora ? `${s.clave.slice(0, 2)} h` : diaCorto(s.clave)))}
+                  <Linea
+                    etiquetas={serie.map((s) => (porHora ? `${s.clave.slice(0, 2)}:00` : diaCorto(s.clave)))}
                     valores={serie.map((s) => s.retener + s.rechazar)}
-                    color="var(--color-ink-2)"
-                    resaltar={[serie.length - 1]}
-                    colorResaltado="var(--color-accent)"
                     formato={fmtEntero}
-                    alto={260}
-                    descripcion={porHora ? "Operaciones detenidas por hora" : "Operaciones detenidas por día"}
+                    unidad="transacciones detenidas"
+                    alto={300}
+                    descripcion={porHora ? "Transacciones detenidas por hora" : "Transacciones detenidas por día"}
                   />
                 ) : (
                   <p className="vacio">Todavía no hay decisiones en la bitácora.</p>

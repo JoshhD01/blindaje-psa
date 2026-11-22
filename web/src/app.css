@@ -218,6 +218,10 @@ textarea.control { height: auto; min-height: 88px; padding: var(--space-xs) var(
 .grafica { position: relative; width: 100%; }
 .grafica svg { overflow: visible; }
 .grafica text { font-family: var(--font-body); font-size: 12px; fill: var(--color-muted); }
+.grafica svg { cursor: crosshair; touch-action: pan-y; }
+.grafica svg:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; }
+.detalle-grafica { position: absolute; top: var(--space-xs); z-index: var(--z-tooltip); display: grid; gap: var(--space-3xs); min-width: 140px; padding: var(--space-xs) var(--space-sm); background: var(--color-paper-3); color: var(--color-ink); border: var(--rule-bar) solid var(--color-ink); font-size: var(--text-sm); line-height: 1.35; pointer-events: none; }
+.detalle-grafica strong { font-size: var(--text-lg); font-weight: 700; }
 
 /* ───────────── Estados ───────────── */
 .esqueleto { background: var(--color-paper-2); }
