@@ -86,12 +86,24 @@ def test_resumen(cliente):
     assert cola["por_origen"] == {"modelo": 2, "reglas": 1}
     assert cola["primeros"][0]["id_transaccion"] == "T-REGLA"
     assert r["motor"]["total"] == 4 and r["motor"]["decisiones"]["aprobar"] == 1
-    assert [d["dia"] for d in r["por_dia"]] == ["2026-09-03", "2026-09-04"]
-    assert r["por_dia"][0]["rechazar"] == 1 and r["por_dia"][0]["total"] == 2
+    assert [d["clave"] for d in r["serie"]] == ["2026-09-03", "2026-09-04"]
+    assert r["serie"][0]["rechazar"] == 1 and r["serie"][0]["total"] == 2
+    assert r["periodo"]["id"] == "todo" and r["motor_anterior"] is None
     ev = r["evaluacion"]
     assert ev["motor_actual"]["alertas"] == 3352 and ev["blindaje"]["alertas"] == 911
     assert ev["medido_por"] == "reporte de entrenamiento"
     assert cliente.get("/v1/analista/resumen", params={"incluir_pruebas": True}).json()["cola"]["pendientes"] == 4
+
+
+def test_resumen_por_periodo(cliente):
+    hoy = cliente.get("/v1/analista/resumen", params={"periodo": "hoy"}).json()
+    assert hoy["periodo"]["referencia"] == "2026-09-04" and hoy["periodo"]["anterior"]["nombre"] == "ayer"
+    assert hoy["motor"]["total"] == 2 and hoy["motor"]["detenidas"] == 1          # T-CAJERO y T-APROBADA
+    assert hoy["motor_anterior"]["detenidas"] == 2                                 # el 3 sep: T-REGLA y T-MODELO
+    assert len(hoy["serie"]) == 24
+    assert hoy["comportamiento"]["por_tipo"][0]["operacion"] == "Retiro en cajero"
+    assert hoy["cola"]["pendientes"] == 3                                          # la cola no depende del periodo
+    assert cliente.get("/v1/analista/resumen", params={"periodo": "anio"}).status_code == 422
 
 
 def test_cola_filtros_y_conteos(cliente):
@@ -187,5 +199,4 @@ def test_razones_frecuentes():
 
 def test_bitacora_vacia(tmp_path):
     bit = Bitacora(SqliteSink(tmp_path / "vacia.db"))
-    totales, dias = bit.motor()
-    assert dias == [] and totales["total"] == 0 and bit.revisados() == []
+    assert bit.decisiones().empty and bit.revisiones_con_fecha().empty and bit.revisados() == []

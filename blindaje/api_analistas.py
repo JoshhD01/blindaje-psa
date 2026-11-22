@@ -1,6 +1,6 @@
 """Endpoints de la interfaz de analistas (web/): resumen, cola, detalle, revisión, historial y guía.
 
-    GET  /v1/analista/resumen            métricas del motor, cola y revisiones (tablero de inicio)
+    GET  /v1/analista/resumen            métricas del motor por periodo (hoy, semana, mes, todo), cola y revisiones
     GET  /v1/analista/casos              cola priorizada con filtros y conteos
     GET  /v1/analista/casos/{id}         detalle de una decisión: razones, reglas, variables y SHAP
     POST /v1/analista/casos/{id}/revision  legítima o fraude confirmado (con bloqueo opcional)
@@ -19,7 +19,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from blindaje import config
+from blindaje import config, metricas
 from blindaje.bitacora import Bitacora, CasoNoEncontrado, CasoNoRevisable, CasoYaRevisado, razones_frecuentes
 from blindaje.cola import DECISIONES, MODALIDADES, OPERACIONES, ORIGENES, filtrar, precision_reglas, preparar, riesgo
 from blindaje.cola import origen as origen_de
@@ -109,10 +109,29 @@ def _resumen_caso(r: dict) -> dict:
 # ───────────── endpoints ─────────────
 
 @router.get("/resumen")
-def resumen(bit: BitacoraDep, incluir_pruebas: bool = False):
+def resumen(bit: BitacoraDep, incluir_pruebas: bool = False,
+            periodo: Literal["hoy", "semana", "mes", "todo"] = "todo"):
     cola = _cola(bit, incluir_pruebas)
-    totales, dias = bit.motor(incluir_pruebas)
+    todas = bit.decisiones(incluir_pruebas)
+    revisiones = bit.revisiones_con_fecha(incluir_pruebas)
+    v = metricas.ventana(todas["fecha_hora"], periodo)
+    if v is None:
+        actual = anterior = None
+        motor, motor_ant, serie, comp, rev_periodo = metricas.totales(todas), None, [], None, None
+    else:
+        actual = metricas.recortar(todas, v["desde"], v["hasta"])
+        anterior = metricas.recortar(todas, v["anterior"]["desde"], v["anterior"]["hasta"]) if v["anterior"] else None
+        motor = metricas.totales(actual)
+        motor_ant = metricas.totales(anterior) if anterior is not None else None
+        serie = metricas.serie(actual, v)
+        comp = metricas.comportamiento(actual, anterior)
+        rev_periodo = {"actual": metricas.revisiones_en(revisiones, v["desde"], v["hasta"]),
+                       "anterior": metricas.revisiones_en(revisiones, v["anterior"]["desde"], v["anterior"]["hasta"])
+                       if v["anterior"] else None}
+    for t in (comp or {}).get("por_tipo", []):
+        t["operacion"] = OPERACIONES.get(t["tipo"], t["tipo"])
     return {
+        "periodo": v,
         "cola": {"pendientes": int(len(cola)),
                  "retener": int((cola["decision"] == "retener").sum()) if len(cola) else 0,
                  "rechazar": int((cola["decision"] == "rechazar").sum()) if len(cola) else 0,
@@ -123,8 +142,11 @@ def resumen(bit: BitacoraDep, incluir_pruebas: bool = False):
                  "razones_frecuentes": razones_frecuentes(cola),
                  "primeros": [_resumen_caso(r) for r in cola.head(5).to_dict("records")]},
         "revisiones": bit.conteo_etiquetas(incluir_pruebas),
-        "motor": totales,
-        "por_dia": dias,
+        "revisiones_periodo": rev_periodo,
+        "motor": motor,
+        "motor_anterior": motor_ant,
+        "serie": serie,
+        "comportamiento": comp,
         "evaluacion": _evaluacion(),
     }
 

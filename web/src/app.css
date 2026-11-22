@@ -295,3 +295,23 @@ ol.lista { list-style: decimal; padding-left: 20px; margin: 0; }
   .franja.cuatro > div:nth-child(n + 3) { border-top: 1px solid var(--border); }
   .cola-cifras .resto { margin-left: 0; text-align: left; }
 }
+
+/* ───────────── Periodo del inicio ───────────── */
+.segmentado { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: var(--raised); border: 1px solid var(--border); }
+.segmentado button { height: 30px; padding: 0 14px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-weight: 500; cursor: pointer; white-space: nowrap; }
+.segmentado button:hover { color: var(--text); }
+.segmentado button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+.franja.seis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1100px) {
+  .franja.seis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .franja.seis > div:nth-child(4) { border-left: 0; }
+  .franja.seis > div:nth-child(n + 4) { border-top: 1px solid var(--border); }
+}
+@media (max-width: 640px) {
+  .segmentado { width: 100%; overflow-x: auto; }
+  .segmentado button { flex: 1; padding: 0 10px; }
+  .franja.seis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .franja.seis > div { border-left: 0 !important; border-top: 0 !important; }
+  .franja.seis > div:nth-child(even) { border-left: 1px solid var(--border) !important; }
+  .franja.seis > div:nth-child(n + 3) { border-top: 1px solid var(--border) !important; }
+}

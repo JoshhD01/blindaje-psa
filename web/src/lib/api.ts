@@ -21,14 +21,50 @@ export interface CasoResumen {
   reglas: string[];
 }
 
-export interface DiaMotor {
-  dia: string;
+export type PeriodoId = "hoy" | "semana" | "mes" | "todo";
+
+export interface Periodo {
+  id: PeriodoId;
+  nombre: string;
+  desde: string;
+  hasta: string;
+  referencia: string;
+  granularidad: "hora" | "dia";
+  anterior: { desde: string; hasta: string; nombre: string } | null;
+}
+
+export interface Tramo {
+  clave: string;
   aprobar: number;
   desafiar: number;
   retener: number;
   rechazar: number;
   total: number;
-  latencia_p99_ms: number;
+  latencia_p99_ms: number | null;
+}
+
+export interface Motor {
+  decisiones: Record<Decision, number>;
+  total: number;
+  detenidas: number;
+  monto_detenido_cop: number;
+  latencia_p50_ms: number | null;
+  latencia_p99_ms: number | null;
+  sin_motor_de_reglas: number;
+  desde: string | null;
+  hasta: string | null;
+}
+
+export interface Comportamiento {
+  por_tipo: { tipo: string; operacion: string; detenidas: number; monto_cop: number; anterior: number | null }[];
+  por_hora: number[];
+  razones: { razon: string; casos: number; anterior: number | null }[];
+}
+
+export interface ConteoRevisiones {
+  fraude_confirmado: number;
+  legitima: number;
+  bloqueos: number;
 }
 
 export interface Evaluacion {
@@ -52,17 +88,13 @@ export interface Resumen {
     razones_frecuentes: { razon: string; casos: number }[];
     primeros: CasoResumen[];
   };
-  revisiones: { fraude_confirmado: number; legitima: number; bloqueos: number };
-  motor: {
-    decisiones: Record<Decision, number>;
-    total: number;
-    latencia_p50_ms: number | null;
-    latencia_p99_ms: number | null;
-    sin_motor_de_reglas: number;
-    desde: string | null;
-    hasta: string | null;
-  };
-  por_dia: DiaMotor[];
+  revisiones: ConteoRevisiones;
+  revisiones_periodo: { actual: ConteoRevisiones; anterior: ConteoRevisiones | null } | null;
+  periodo: Periodo | null;
+  motor: Motor;
+  motor_anterior: Motor | null;
+  serie: Tramo[];
+  comportamiento: Comportamiento | null;
   evaluacion: Evaluacion | null;
 }
 
@@ -195,7 +227,8 @@ function consulta(f: FiltrosCola): string {
 }
 
 export const api = {
-  resumen: (incluirPruebas: boolean) => pedir<Resumen>(`/v1/analista/resumen${consulta({ incluir_pruebas: incluirPruebas })}`),
+  resumen: (incluirPruebas: boolean, periodo: PeriodoId = "todo") =>
+    pedir<Resumen>(`/v1/analista/resumen?periodo=${periodo}${incluirPruebas ? "&incluir_pruebas=true" : ""}`),
   casos: (f: FiltrosCola) => pedir<Cola>(`/v1/analista/casos${consulta(f)}`),
   caso: (id: string) => pedir<CasoDetalle>(`/v1/analista/casos/${encodeURIComponent(id)}`),
   revisar: (id: string, cuerpo: { etiqueta: Etiqueta; bloquear_cuenta: boolean; confirmacion: boolean; nota: string }) =>

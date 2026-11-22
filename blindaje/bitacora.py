@@ -122,35 +122,18 @@ class Bitacora:
         df = df.head(limite)
         return [{**r, "bloqueo_cuenta": bool(r["bloqueo_cuenta"])} for r in df.to_dict("records")]
 
-    # ───────────── métricas del motor ─────────────
+    # ───────────── datos para las métricas por periodo (blindaje/metricas.py) ─────────────
 
-    def motor(self, incluir_pruebas: bool = False) -> tuple[dict, list[dict]]:
-        """Totales del motor y su serie por día de operación, con una sola lectura de la bitácora."""
+    def decisiones(self, incluir_pruebas: bool = False) -> pd.DataFrame:
         filtro, params = filtro_sql_pruebas("id_transaccion", incluir_pruebas)
-        df = self._consulta("SELECT fecha_hora, decision, latencia_ms, reglas_ok FROM decisiones WHERE 1=1" + filtro,
-                            params)
-        tipos = ("aprobar", "desafiar", "retener", "rechazar")
-        if df.empty:
-            vacio = {"decisiones": dict.fromkeys(tipos, 0), "total": 0, "latencia_p50_ms": None,
-                     "latencia_p99_ms": None, "sin_motor_de_reglas": 0, "desde": None, "hasta": None}
-            return vacio, []
-        conteo = df["decision"].value_counts()
-        totales = {
-            "decisiones": {d: int(conteo.get(d, 0)) for d in tipos},
-            "total": int(len(df)),
-            "latencia_p50_ms": round(float(df["latencia_ms"].quantile(0.5)), 1),
-            "latencia_p99_ms": round(float(df["latencia_ms"].quantile(0.99)), 1),
-            "sin_motor_de_reglas": int((df["reglas_ok"] == 0).sum()),
-            "desde": df["fecha_hora"].min(),
-            "hasta": df["fecha_hora"].max(),
-        }
-        df["dia"] = df["fecha_hora"].str.slice(0, 10)
-        por_dec = df.pivot_table(index="dia", columns="decision", values="latencia_ms", aggfunc="size", fill_value=0)
-        p99 = df.groupby("dia")["latencia_ms"].quantile(0.99)
-        dias = [{"dia": dia, **{d: int(por_dec.at[dia, d]) if d in por_dec.columns else 0 for d in tipos},
-                 "total": int(por_dec.loc[dia].sum()), "latencia_p99_ms": round(float(p99[dia]), 1)}
-                for dia in sorted(por_dec.index)]
-        return totales, dias
+        return self._consulta("SELECT fecha_hora, decision, latencia_ms, reglas_ok, tipo_operacion, monto_cop, razones, "
+                              "reglas FROM decisiones WHERE 1=1" + filtro, params)
+
+    def revisiones_con_fecha(self, incluir_pruebas: bool = False) -> pd.DataFrame:
+        """Revisiones con la fecha de la operación revisada."""
+        filtro, params = filtro_sql_pruebas("e.id_transaccion", incluir_pruebas)
+        return self._consulta("SELECT e.etiqueta, e.bloqueo_cuenta, d.fecha_hora FROM etiquetas e "
+                              "JOIN decisiones d ON d.id_transaccion = e.id_transaccion WHERE 1=1" + filtro, params)
 
 
 def razones_frecuentes(cola: pd.DataFrame, n: int = 6) -> list[dict]:

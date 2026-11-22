@@ -60,7 +60,7 @@ export function Marco({ children }: { children: ReactNode }) {
   const [busqueda, setBusqueda] = useState("");
   const navegar = useNavigate();
   const { pathname } = useLocation();
-  const resumen = useQuery({ queryKey: ["resumen", incluirPruebas], queryFn: () => api.resumen(incluirPruebas), staleTime: 15_000 });
+  const resumen = useQuery({ queryKey: ["resumen", incluirPruebas, "todo"], queryFn: () => api.resumen(incluirPruebas, "todo"), staleTime: 15_000 });
   const pendientes = resumen.data?.cola.pendientes;
 
   const buscar = (e: FormEvent) => {
