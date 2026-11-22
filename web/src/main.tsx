@@ -1,6 +1,6 @@
+import "@fontsource-variable/public-sans/wght.css";
 import "@fontsource/chivo-mono/400.css";
 import "@fontsource/chivo-mono/500.css";
-import "@fontsource/chivo-mono/800.css";
 import "./app.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { probabilidad, SIN_DATO } from "../lib/formato";
 
 const PASOS = [
-  "Abre el caso más urgente: la cola está ordenada por monto en riesgo.",
+  "Abre el caso más urgente: los casos por revisar están ordenados por monto en riesgo.",
   "Lee «Por qué se detuvo»: la decisión final, lo que decía el modelo, las reglas activadas y lo que más pesó.",
   "Verifica con el cliente por los canales oficiales. Nunca pidas claves ni códigos.",
   "Marca la operación como legítima o fraude confirmado y deja una nota de lo que verificaste.",
@@ -19,7 +19,7 @@ export function Guia() {
       <div className="titulo">
         <div>
           <h1>Guía del analista</h1>
-          <p className="sub">Qué significa cada cosa que ves en un caso y cómo trabajar la cola. Los umbrales de las reglas son confidenciales y no se muestran.</p>
+          <p className="sub">Qué significa cada cosa que ves en un caso y cómo trabajar los casos por revisar. Los umbrales de las reglas son confidenciales y no se muestran.</p>
         </div>
       </div>
       {q.isError && <ErrorBloque error={q.error} reintentar={() => q.refetch()} />}
@@ -54,7 +54,7 @@ export function Guia() {
         <Panel titulo="Probabilidad y prioridad">
           <div className="grid gap-3">
             <p>La probabilidad de fraude está calibrada con agosto. Una operación retenida puede mostrar una probabilidad baja: el umbral de retener busca detectar el máximo de fraude con al menos 55 % de precisión.</p>
-            <p>La cola se ordena por monto en riesgo (probabilidad × monto). Si una regla dura detuvo la operación, se usa al menos la precisión que esa regla tuvo en validación.</p>
+            <p>Los casos por revisar se ordenan por monto en riesgo (probabilidad × monto). Si una regla dura detuvo la operación, se usa al menos la precisión que esa regla tuvo en validación.</p>
           </div>
         </Panel>
         <Panel titulo="Reglas duras" className="col-span-full">

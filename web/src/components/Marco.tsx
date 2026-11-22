@@ -1,9 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
 import { Menu, Moon, Search, Sun, X } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { api } from "../lib/api";
-import { miles } from "../lib/formato";
 import { usePreferencias } from "../lib/preferencias";
 
 function Escudo() {
@@ -53,9 +50,6 @@ export function Marco({ children }: { children: ReactNode }) {
   const [busqueda, setBusqueda] = useState("");
   const navegar = useNavigate();
   const { pathname } = useLocation();
-  // Solo el número de pendientes: la consulta liviana de la cola, no el resumen completo
-  const cola = useQuery({ queryKey: ["pendientes", incluirPruebas], queryFn: () => api.casos({ limite: 1, incluir_pruebas: incluirPruebas }), staleTime: 15_000 });
-  const pendientes = cola.data?.conteos.todos;
 
   const buscar = (e: FormEvent) => {
     e.preventDefault();
@@ -84,7 +78,7 @@ export function Marco({ children }: { children: ReactNode }) {
           </Link>
           <nav className={`navegacion ${menu ? "abierta" : ""}`} aria-label="Secciones">
             {enlace("/", "Inicio")}
-            {enlace("/casos", "Cola", pendientes ? <span className="cuenta num" aria-label={`${pendientes} casos pendientes`}>{miles(pendientes)}</span> : null)}
+            {enlace("/casos", "Por revisar")}
             {enlace("/revisados", "Revisados")}
             {enlace("/guia", "Guía")}
           </nav>
@@ -101,7 +95,7 @@ export function Marco({ children }: { children: ReactNode }) {
               Buscar
             </button>
           </form>
-          <button type="button" className="btn icono" onClick={cambiarTema} aria-label={tema === "claro" ? "Usar tema oscuro" : "Usar tema claro"}>
+          <button type="button" className="btn icono sin-borde" onClick={cambiarTema} aria-label={tema === "claro" ? "Usar tema oscuro" : "Usar tema claro"}>
             {tema === "claro" ? <Moon /> : <Sun />}
           </button>
           <button type="button" className="btn icono solo-movil" aria-label={menu ? "Cerrar menú" : "Abrir menú"} aria-expanded={menu} onClick={() => setMenu((v) => !v)}>

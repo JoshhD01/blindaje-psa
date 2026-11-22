@@ -40,7 +40,7 @@ export function Contribuciones({ filas }: { filas: Fila[] }) {
                   }}
                 />
               </span>
-              <span className="num text-right small" style={{ color: "var(--color-ink)", fontWeight: sube ? 800 : 400 }}>
+              <span className="num text-right small" style={{ color: "var(--color-ink)", fontWeight: sube ? 700 : 400 }}>
                 {sube ? "+" : "−"}
                 {decimal(Math.abs(f.contribucion), 2)}
               </span>

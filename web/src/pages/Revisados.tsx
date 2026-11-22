@@ -62,7 +62,7 @@ export function Revisados() {
             {q.data && filas.length === 0 && (
               <tr style={{ cursor: "default" }}>
                 <td colSpan={5}>
-                  <p className="vacio">Todavía no hay revisiones. Empieza por la cola de revisión.</p>
+                  <p className="vacio">Todavía no hay revisiones. Empieza por los casos por revisar.</p>
                 </td>
               </tr>
             )}

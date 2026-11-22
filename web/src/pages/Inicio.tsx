@@ -70,10 +70,10 @@ function Tablero({ r }: { r: Resumen }) {
   return (
     <section className="tablero" aria-labelledby="t-cola">
       <div className="resumen">
-        <h2 id="t-cola">Cola de revisión</h2>
+        <h2 id="t-cola">Casos por revisar</h2>
         <div>
           <div className="figura num">{miles(c.pendientes)}</div>
-          <p className="apoyo mt-2">casos esperando a un analista, en toda la cola</p>
+          <p className="apoyo mt-2">operaciones detenidas que esperan a un analista</p>
         </div>
         <dl className="num">
           <dt>Retenidas</dt>
@@ -97,7 +97,7 @@ function Tablero({ r }: { r: Resumen }) {
             Revisar el más urgente
           </button>
           <Link className="btn" to="/casos">
-            Abrir la cola
+            Ver todos los casos
           </Link>
         </div>
       </div>
@@ -146,7 +146,7 @@ function Tablero({ r }: { r: Resumen }) {
             {c.primeros.length === 0 && (
               <tr>
                 <td colSpan={5}>
-                  <p className="vacio">No hay casos pendientes. La cola está al día.</p>
+                  <p className="vacio">No hay casos pendientes: todo está revisado.</p>
                 </td>
               </tr>
             )}
@@ -173,7 +173,7 @@ function Cifras({ r }: { r: Resumen }) {
     <div>
       <div className="etiqueta flex items-center gap-2">
         Detenidas para analistas
-        <Ayuda titulo="Detenidas">Operaciones retenidas o rechazadas en el periodo. Son las que llegan a la cola. Más detenidas suele significar más intentos de fraude.</Ayuda>
+        <Ayuda titulo="Detenidas">Operaciones retenidas o rechazadas en el periodo. Son las que llegan a los casos por revisar. Más detenidas suele significar más intentos de fraude.</Ayuda>
       </div>
       <div className="mt-2 flex flex-wrap items-baseline gap-3">
         <span className="cifra-lider num">{miles(m.detenidas)}</span>

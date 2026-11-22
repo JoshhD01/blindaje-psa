@@ -51,12 +51,12 @@ export function Casos() {
     <>
       <div className="titulo">
         <div>
-          <h1>Cola de revisión</h1>
+          <h1>Casos por revisar</h1>
           <p className="sub">
             Operaciones retenidas o rechazadas que esperan a un analista, de la más urgente a la menos urgente.{" "}
-            <Ayuda titulo="Riesgo y orden de la cola">
+            <Ayuda titulo="Riesgo y orden de los casos">
               El riesgo es la probabilidad de fraude del modelo o, si una regla dura detuvo la operación y su precisión en validación es mayor, esa precisión.
-              La cola se ordena por riesgo × monto: primero lo que más dinero puede costar.
+              Los casos se ordenan por riesgo × monto: primero lo que más dinero puede costar.
             </Ayuda>
           </p>
         </div>
@@ -72,11 +72,11 @@ export function Casos() {
       </div>
 
       <div className="mb-5 flex flex-wrap items-end gap-4">
-        <div className="campo" style={{ width: 260 }}>
+        <div className="campo" style={{ width: 280 }}>
           <label htmlFor="f-texto">Operación, cliente o destino</label>
           <input id="f-texto" name="texto" className="control" defaultValue={texto} placeholder="T00081518, C01020, EXT99413…" onKeyDown={(e) => e.key === "Enter" && cambiar("texto", (e.target as HTMLInputElement).value.trim())} onBlur={(e) => e.target.value.trim() !== texto && cambiar("texto", e.target.value.trim())} />
         </div>
-        <div className="campo" style={{ width: 220 }}>
+        <div className="campo" style={{ width: 250 }}>
           <label htmlFor="f-tipo">Tipo de operación</label>
           <select id="f-tipo" name="tipo" className="control" value={tipo} onChange={(e) => cambiar("tipo", e.target.value)}>
             <option value="">Todos</option>
@@ -87,7 +87,7 @@ export function Casos() {
             ))}
           </select>
         </div>
-        <div className="campo" style={{ width: 190 }}>
+        <div className="campo" style={{ width: 230 }}>
           <label htmlFor="f-origen" className="flex items-center gap-1.5">
             Quién la detuvo
           </label>
@@ -100,7 +100,7 @@ export function Casos() {
             ))}
           </select>
         </div>
-        <div className="campo" style={{ width: 170 }}>
+        <div className="campo" style={{ width: 210 }}>
           <label htmlFor="f-monto">Monto mínimo (COP)</label>
           <select id="f-monto" name="monto_min" className="control" value={String(montoMin)} onChange={(e) => cambiar("monto_min", e.target.value)}>
             {[0, 100_000, 500_000, 1_000_000, 2_000_000].map((m) => (
@@ -184,7 +184,7 @@ export function Casos() {
             {d && d.casos.length === 0 && (
               <tr style={{ cursor: "default" }}>
                 <td colSpan={7}>
-                  <p className="vacio">{hayFiltros || decision ? "Ningún caso cumple estos filtros." : "No hay casos pendientes. La cola está al día."}</p>
+                  <p className="vacio">{hayFiltros || decision ? "Ningún caso cumple estos filtros." : "No hay casos pendientes: todo está revisado."}</p>
                 </td>
               </tr>
             )}

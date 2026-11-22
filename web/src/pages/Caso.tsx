@@ -136,7 +136,7 @@ function Variables({ c }: { c: CasoDetalle }) {
                 <tr key={v.variable} style={{ cursor: "default" }}>
                   <td>{v.nombre}</td>
                   <td className="der num">{v.valor}</td>
-                  <td className="der num" style={{ color: Math.abs(v.contribucion) >= 0.5 ? (v.contribucion > 0 ? "var(--color-amber-ink)" : "var(--color-ink)") : "var(--color-muted)", fontWeight: Math.abs(v.contribucion) >= 0.5 ? 800 : 400 }}>
+                  <td className="der num" style={{ color: Math.abs(v.contribucion) >= 0.5 ? (v.contribucion > 0 ? "var(--color-amber-ink)" : "var(--color-ink)") : "var(--color-muted)", fontWeight: Math.abs(v.contribucion) >= 0.5 ? 700 : 400 }}>
                     {v.contribucion ? conSigno(v.contribucion, (n) => decimal(n, 2)) : "0"}
                   </td>
                 </tr>
@@ -190,7 +190,7 @@ function Decidir({ c }: { c: CasoDetalle }) {
   if (!c.revisable)
     return (
       <Panel tarjeta titulo="Decisión del analista">
-        <p className="muted">Esta operación fue {nombreDecision(c.decision).toLowerCase()} por el motor: no llega a la cola y no requiere revisión.</p>
+        <p className="muted">Esta operación fue {nombreDecision(c.decision).toLowerCase()} por el motor: no llega a los casos por revisar.</p>
       </Panel>
     );
 
@@ -221,7 +221,7 @@ function Decidir({ c }: { c: CasoDetalle }) {
               </button>
             )}
             <Link className="btn" to="/casos">
-              Volver a la cola
+              Volver a los casos
             </Link>
           </div>
         </div>
@@ -307,7 +307,7 @@ export function Caso() {
     <>
       <div className="miga">
         <Link to="/casos" className="flex items-center gap-1.5">
-          <ArrowLeft size={14} aria-hidden /> Cola de revisión
+          <ArrowLeft size={14} aria-hidden /> Casos por revisar
         </Link>
         <span aria-hidden>/</span>
         <span className="id">{id.toUpperCase()}</span>
