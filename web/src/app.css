@@ -23,11 +23,13 @@
 
 :root {
   color-scheme: light;
-  /* Placa: el campo de tinta que lleva un letrero (en claro, la tinta; en oscuro, un escalón sobre el papel) */
-  --color-plate: var(--color-ink);
-  --color-plate-ink: var(--color-paper);
-  --color-plate-muted: oklch(74% 0.012 255);
-  --color-plate-rule: var(--color-ink-rule);
+  /* Tablero de casos: sigue el tema. En claro, papel elevado con borde de tinta; en oscuro, un escalón sobre el papel */
+  --color-plate: var(--color-paper-3);
+  --color-plate-ink: var(--color-ink);
+  --color-plate-muted: var(--color-muted);
+  --color-plate-rule: var(--color-rule);
+  --borde-tablero: var(--rule-bar) solid var(--color-ink);
+  --color-figura: var(--color-ink);           /* el ámbar no va como texto sobre el papel claro */
   --color-on-amber: oklch(16% 0.014 262);
   --color-amber-ink: oklch(42% 0.11 70);
   --color-chart-muted: oklch(72% 0.014 255);
@@ -49,6 +51,8 @@
   --color-plate-rule: oklch(36% 0.014 262);
   --color-amber-ink: oklch(80% 0.14 82);
   --color-chart-muted: oklch(46% 0.014 262);
+  --borde-tablero: var(--rule-bar) solid var(--color-plate);
+  --color-figura: var(--color-accent-2);
 }
 :root[data-theme="dark"] body { font-weight: 350; }
 
@@ -231,11 +235,11 @@ textarea.control { height: auto; min-height: 88px; padding: var(--space-xs) var(
 .aviso-dev { font-size: var(--text-sm); color: var(--color-ink-2); }
 
 /* ───────────── El tablero de la cola: la placa de tinta del inicio ───────────── */
-.tablero { background: var(--color-plate); color: var(--color-plate-ink); padding: var(--space-lg) var(--space-xl) var(--space-xl); display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: var(--space-xl); }
+.tablero { background: var(--color-plate); color: var(--color-plate-ink); border: var(--borde-tablero); padding: var(--space-lg) var(--space-xl) var(--space-xl); display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: var(--space-xl); }
 .tablero a:hover { color: var(--color-accent-2); }
 .tablero .resumen { display: grid; align-content: start; gap: var(--space-lg); }
 .tablero h2 { font-size: var(--text-section); font-weight: 700; }
-.tablero .figura { font-size: clamp(3.5rem, 6vw, 5rem); font-weight: 700; line-height: 0.92; letter-spacing: -0.03em; color: var(--color-accent-2); }
+.tablero .figura { font-size: clamp(3.5rem, 6vw, 5rem); font-weight: 700; line-height: 0.92; letter-spacing: -0.03em; color: var(--color-figura); }
 .tablero .apoyo { color: var(--color-plate-muted); font-size: var(--text-sm); }
 .tablero dl { display: grid; grid-template-columns: auto 1fr; gap: var(--space-2xs) var(--space-md); margin: 0; font-size: var(--text-sm); }
 .tablero dt { color: var(--color-plate-muted); }
@@ -249,7 +253,7 @@ textarea.control { height: auto; min-height: 88px; padding: var(--space-xs) var(
 .tablero .tabla td { border-bottom-color: var(--color-plate-rule); }
 .tablero .tabla tbody tr:hover td { background: var(--color-plate-rule); }
 .tablero .tabla .linea2 { color: var(--color-plate-muted); }
-.tablero .tabla .monto { color: var(--color-accent-2); }
+.tablero .tabla .monto { color: var(--color-figura); }
 .tablero .pill.rechazar { background: var(--color-plate-ink); color: var(--color-plate); }
 .tablero .vacio { background: var(--color-plate-rule); color: var(--color-plate-ink); }
 .tablero :focus-visible { outline-color: var(--color-accent-2); }
