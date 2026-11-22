@@ -65,3 +65,12 @@ test_red_mula_bajo_el_umbral if {
 		"txn": object.union(base, {"destino_nuevo": 1}), "f": object.union(f0, {"dest_victimas_nuevas_24h": 2}),
 	}
 }
+
+test_regla_inactiva_no_genera_acciones if {
+	acc := blindaje.decision.acciones with input as {
+		"txn": object.union(base, {"cambio_sim_48h": 1, "dispositivo_nuevo": 1, "destino_nuevo": 1, "monto_cop": 5000000}), "f": f0,
+	}
+		with data.blindaje_cfg.reglas_inactivas as ["SIM_RECIENTE"]
+	every a in acc { a.id != "SIM_RECIENTE" }
+	{"id": "DISPOSITIVO_Y_DESTINO_NUEVOS", "accion": "desafiar"} in acc
+}

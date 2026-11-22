@@ -17,6 +17,7 @@
     "dispositivo_destino_monto_min": 200000,
     "clave_destino_monto_min": 200000,
     "fallidos_1h_min": 3,
-    "red_victimas_min": 3
+    "red_victimas_min": 3,
+    "reglas_inactivas": []
   }
 }

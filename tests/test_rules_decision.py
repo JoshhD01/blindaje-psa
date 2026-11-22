@@ -99,6 +99,15 @@ def test_red_mula_se_apaga_sin_umbral():
     assert evaluate_rules(txn(destino_nuevo=1), x(dest_victimas_nuevas_24h=50), cfg) == []
 
 
+def test_regla_inactiva_no_genera_acciones():
+    t = txn(cambio_sim_48h=1, dispositivo_nuevo=1, destino_nuevo=1, monto_cop=10**7)
+    todas = {a["id"] for a in evaluate_rules(t, x(fallidos_1h=9), CFG)}
+    assert {"SIM_RECIENTE", "INTENTOS_FALLIDOS"} <= todas
+    cfg = dict(CFG, reglas_inactivas=["SIM_RECIENTE"])
+    quedan = {a["id"] for a in evaluate_rules(t, x(fallidos_1h=9), cfg)}
+    assert quedan == todas - {"SIM_RECIENTE"}
+
+
 def test_toda_regla_tiene_texto_para_el_cliente():
     from blindaje.rules import RULE_TEXT
 

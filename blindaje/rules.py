@@ -76,7 +76,9 @@ def evaluate_rules(txn: dict, x, cfg: dict) -> list[dict]:
     red_min = cfg.get("red_victimas_min")
     if salida and red_min is not None and txn["destino_nuevo"] == 1 and f("dest_victimas_nuevas_24h") >= red_min:
         acciones.append({"id": "RED_MULA", "accion": "desafiar"})
-    return acciones
+    # Reglas desactivadas por la administración (doble aprobación): no generan acciones.
+    inactivas = set(cfg.get("reglas_inactivas") or ())
+    return [a for a in acciones if a["id"] not in inactivas] if inactivas else acciones
 
 
 class RuleEngine:
