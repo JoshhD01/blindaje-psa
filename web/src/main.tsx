@@ -17,6 +17,8 @@ import { Inicio } from "./pages/Inicio";
 import { Revisados } from "./pages/Revisados";
 import { Equipo } from "./pages/admin/Equipo";
 import { Lista } from "./pages/admin/Lista";
+import { Modelo } from "./pages/admin/Modelo";
+import { Operacion } from "./pages/admin/Operacion";
 import { Reglas } from "./pages/admin/Reglas";
 import { ResumenAdmin } from "./pages/admin/Resumen";
 
@@ -38,6 +40,8 @@ createRoot(document.getElementById("raiz")!).render(
               <Route path="/admin/reglas" element={<RequiereAdmin><Reglas /></RequiereAdmin>} />
               <Route path="/admin/lista" element={<RequiereAdmin><Lista /></RequiereAdmin>} />
               <Route path="/admin/equipo" element={<RequiereAdmin><Equipo /></RequiereAdmin>} />
+              <Route path="/admin/modelo" element={<RequiereAdmin><Modelo /></RequiereAdmin>} />
+              <Route path="/admin/operacion" element={<RequiereAdmin><Operacion /></RequiereAdmin>} />
               <Route path="*" element={<Inicio />} />
             </Routes>
           </Marco>

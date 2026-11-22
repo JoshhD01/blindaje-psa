@@ -1,5 +1,5 @@
 // Cliente de /v1/admin. La identidad viaja en X-Admin hasta que se conecte Supabase (deuda crítica D2-01).
-import { consulta, pedir, type CasoResumen } from "./api";
+import { consulta, pedir, type CasoResumen, type Evaluacion } from "./api";
 
 export interface RegistroAuditoria {
   id: number;
@@ -255,4 +255,61 @@ export const apiEquipo = {
   bloqueos: (incluirPruebas: boolean) => pedir<{ vigentes: Bloqueo[]; devoluciones: Devolucion[] }>(`/v1/admin/bloqueos${consulta({ incluir_pruebas: incluirPruebas || undefined })}`),
   devolver: (id: string, comentario: string) =>
     pedir<{ id_transaccion: string }>(`/v1/admin/bloqueos/${encodeURIComponent(id)}/devolver`, { method: "POST", body: JSON.stringify({ comentario }) }),
+};
+
+// ───────────── modelo y operación ─────────────
+
+export interface IndicadoresPrueba {
+  falsos_positivos_pct: number;
+  fraude_detectado_pct: number;
+  monto_fraude_protegido_pct: number;
+  marcadas?: number;
+  operaciones?: number;
+}
+
+export interface GrupoEquidad {
+  grupo: string;
+  legitimas?: number;
+  legitimos_retenidos_pct: number;
+  legitimos_desafiados_pct?: number;
+  ratio_vs_general?: number;
+  p_valor?: number;
+}
+
+export interface VistaModelo {
+  version_modelo: string;
+  ventanas: Record<string, string>;
+  puerta_de_calidad: Record<string, boolean>;
+  evaluacion: Evaluacion | null;
+  prueba: { motor_actual: IndicadoresPrueba; blindaje: IndicadoresPrueba; solo_retener: { alertas_a_analista: number }; friccion: Record<string, number>; pr_auc: number | null; decisiones: Record<string, number> };
+  validacion: { blindaje: IndicadoresPrueba; solo_retener: { alertas_a_analista: number }; pr_auc: number | null };
+  por_modalidad: { modalidad: string; motor_actual_pct: number | null; blindaje_pct: number }[];
+  equidad: { criterio: string | null; tasa_general_legitimos_retenidos_pct: number | null; dimensiones: { dimension: string; grupos: GrupoEquidad[]; marcados: string[] }[] };
+  importancia: { variable: string; nombre: string; ganancia: number }[];
+  precision_reglas: { id: string; nombre: string; disparos: number; fraudes: number; precision_suavizada: number }[];
+  excluidas: string[];
+  arboles: number | null;
+  huella: string | null;
+}
+
+export interface VistaOperacion {
+  adaptadores: { estado_vivo: string; reglas: string; bitacora: string; workers_validos: boolean };
+  versiones: { modelo: string; reglas: string; activa_en_base: string | null; opa: string | null };
+  bitacora_descartadas: number;
+  aviso_disco: string | null;
+  ventana: string;
+  decisiones: number;
+  por_decision: Record<string, number>;
+  latencia_ms: { p50: number; p95: number; p99: number; max: number } | null;
+  pico_por_segundo: number;
+  sin_reglas_pct: number;
+  serie: { hora: number; decisiones: number; latencia_p99_ms: number }[];
+  metas: { latencia_ms: number; tps: number };
+  grafana: string;
+  sincronizacion_s: number;
+}
+
+export const apiMotor = {
+  modelo: () => pedir<VistaModelo>("/v1/admin/modelo"),
+  operacion: () => pedir<VistaOperacion>("/v1/admin/operacion"),
 };

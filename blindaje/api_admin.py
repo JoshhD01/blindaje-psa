@@ -9,6 +9,7 @@ mientras tanto la API solo escucha en 127.0.0.1).
 """
 from __future__ import annotations
 
+import json
 import time
 from typing import Annotated, Literal
 
@@ -17,8 +18,8 @@ from pydantic import BaseModel, Field
 
 from blindaje import config, simulacion
 from blindaje.administracion import Administracion
-from blindaje.api_analistas import _cola, _resumen_caso
-from blindaje.cola import OPERACIONES, precision_reglas
+from blindaje.api_analistas import _cola, _evaluacion, _resumen_caso
+from blindaje.cola import MODALIDADES, OPERACIONES, precision_reglas
 from blindaje.configuracion import (
     CAMPANA_MAX_H,
     CONJUNTOS,
@@ -28,9 +29,11 @@ from blindaje.configuracion import (
     Configurador,
     cambios,
     validar,
+    version_en_opa,
 )
 from blindaje.lista import DestinoNoListable, ListaRestrictiva
 from blindaje.rules import RULE_ACCION, RULE_TEXT
+from blindaje.variables import nombre
 
 router = APIRouter(prefix="/v1/admin", tags=["administración"])
 
@@ -431,3 +434,91 @@ def devolver_bloqueo(id_transaccion: str, d: Devolucion, adm: AdmDep, quien: Adm
     adm.devolver(id_, quien, d.comentario.strip())
     adm.auditar(quien, "devolver_bloqueo", id_, {"comentario": d.comentario})
     return {"id_transaccion": id_, "devuelto_por": quien}
+
+
+# ───────────── modelo y equidad ─────────────
+
+def _json(ruta):
+    return json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else None
+
+
+@router.get("/modelo")
+def modelo(_quien: AdminDep):
+    rep = _json(config.MODELS_DIR / "report.json")
+    if rep is None:
+        raise HTTPException(409, "No hay un modelo entrenado: corre python -m blindaje.train")
+    meta = _json(config.MODELS_DIR / "metadata.json") or {}
+    base, esc, val = rep["linea_base_motor_actual_prueba"], rep["blindaje_prueba"], rep["blindaje_validacion"]
+    equidad = rep.get("equidad_prueba", {})
+    return {
+        "version_modelo": rep["version_modelo"],
+        "ventanas": rep["ventanas"],
+        "puerta_de_calidad": rep["puerta_de_calidad"],
+        "evaluacion": _evaluacion(),
+        "prueba": {"motor_actual": base, "blindaje": esc["sandbox"], "solo_retener": esc["solo_retener"],
+                   "friccion": esc["friccion"], "pr_auc": esc.get("pr_auc"), "decisiones": esc["decisiones"],
+                   "prevalencia_real": esc.get("prevalencia_real")},
+        "validacion": {"blindaje": val["sandbox"], "solo_retener": val["solo_retener"], "pr_auc": val.get("pr_auc")},
+        "por_modalidad": [{"modalidad": MODALIDADES.get(m, m), "motor_actual_pct": base["por_modalidad_pct"].get(m),
+                           "blindaje_pct": v} for m, v in esc["por_modalidad_detectado_pct"].items()],
+        "equidad": {
+            "criterio": equidad.get("criterio"),
+            "tasa_general_legitimos_retenidos_pct": equidad.get("tasa_general_legitimos_retenidos_pct"),
+            "dimensiones": [{"dimension": {"departamento": "Departamento", "rango_edad": "Rango de edad"}.get(k, k),
+                             "grupos": v["grupos"], "marcados": v["marcados"]}
+                            for k, v in equidad.items() if isinstance(v, dict) and "grupos" in v],
+        },
+        "importancia": [{"variable": k, "nombre": nombre(k), "ganancia": v}
+                        for k, v in rep.get("importancia_variables", {}).items()],
+        "precision_reglas": [{"id": r, "nombre": RULE_TEXT.get(r, r), **v}
+                             for r, v in rep.get("precision_reglas_validacion", {}).items()],
+        "excluidas": meta.get("excluidas_no_discriminacion", []),
+        "arboles": meta.get("n_rounds"),
+        "huella": meta.get("model_sha256"),
+    }
+
+
+# ───────────── operación del motor ─────────────
+
+@router.get("/operacion")
+def operacion(request: Request, adm: AdmDep, conf: ConfDep, _quien: AdminDep):
+    engine = request.app.state.engine
+    df = adm._consulta("SELECT creado_en, decision, latencia_ms, reglas_ok FROM decisiones WHERE creado_en > ?",
+                       (time.time() - 86_400,))
+    ventana = "últimas 24 horas"
+    if df.empty:     # sin tráfico reciente (p. ej. una corrida del sandbox de otro día): el último día con decisiones
+        ultimo = adm._consulta("SELECT MAX(creado_en) AS m FROM decisiones")["m"].iloc[0]
+        if ultimo is not None and ultimo == ultimo:
+            df = adm._consulta("SELECT creado_en, decision, latencia_ms, reglas_ok FROM decisiones WHERE creado_en > ?",
+                               (float(ultimo) - 86_400,))
+            ventana = "las 24 horas anteriores a la última decisión registrada"
+    lat = df["latencia_ms"] if len(df) else None
+    por_segundo = df["creado_en"].astype(int).value_counts() if len(df) else None
+    horas = (df["creado_en"] // 3600).astype(int) if len(df) else None
+    serie = []
+    if horas is not None:
+        for h, g in df.groupby(horas):
+            serie.append({"hora": int(h) * 3600, "decisiones": int(len(g)),
+                          "latencia_p99_ms": round(float(g["latencia_ms"].quantile(0.99)), 1)})
+    reglas_backend = getattr(engine.rules, "backend", "python")
+    return {
+        "adaptadores": {"estado_vivo": engine.store.backend, "reglas": reglas_backend,
+                        "bitacora": config.AUDIT_BACKEND, "workers_validos": engine.store.backend == "valkey"},
+        "versiones": {"modelo": engine.scorer.version, "reglas": engine.rules.version,
+                      "activa_en_base": (conf.activa() or {}).get("version"),
+                      "opa": version_en_opa() if reglas_backend == "opa" else None},
+        "bitacora_descartadas": getattr(engine.audit, "dropped", 0),
+        "aviso_disco": conf.aviso_disco,
+        "ventana": ventana,
+        "decisiones": int(len(df)),
+        "por_decision": df["decision"].value_counts().to_dict() if len(df) else {},
+        "latencia_ms": {"p50": round(float(lat.quantile(0.5)), 2), "p95": round(float(lat.quantile(0.95)), 2),
+                        "p99": round(float(lat.quantile(0.99)), 2), "max": round(float(lat.max()), 2)}
+        if lat is not None else None,
+        "pico_por_segundo": int(por_segundo.max()) if por_segundo is not None else 0,
+        "sin_reglas_pct": round(100 * float((df["reglas_ok"] == 0).mean()), 3) if len(df) else 0.0,
+        "serie": serie,
+        "metas": {"latencia_ms": 300, "tps": 150},
+        "grafana": config.GRAFANA_URL,
+        "sincronizacion_s": config.ADMIN_SYNC_S,
+    }

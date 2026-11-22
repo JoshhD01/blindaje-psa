@@ -403,3 +403,39 @@ def test_bloqueo_devuelto_lo_resuelve_otro_analista(cliente):
     assert detalle["revisiones"][0]["bloqueo_cuenta"] is False and detalle["devoluciones"][0]["resuelto_por"] == "eva"
     acciones = [a["accion"] for a in cliente.get("/v1/admin/auditoria").json()["registros"]]
     assert acciones[:2] == ["revertir_bloqueo", "devolver_bloqueo"]
+
+
+# ───────────── modelo y operación ─────────────
+
+def test_modelo_sin_entrenar_responde_409(entorno, cliente):
+    (entorno / "models" / "report.json").unlink()
+    assert cliente.get("/v1/admin/modelo").status_code == 409
+
+
+def test_modelo_resume_el_reporte(entorno, cliente):
+    rep = json.loads((entorno / "models" / "report.json").read_text(encoding="utf-8"))
+    rep.update({
+        "ventanas": {"entrenamiento": "may–jul", "validacion": "ago", "prueba": "sep–oct"},
+        "puerta_de_calidad": {"falsos_positivos_lt_60": True, "aprobada": True},
+        "blindaje_validacion": {"sandbox": {"falsos_positivos_pct": 44.8}, "solo_retener": {"alertas_a_analista": 573}},
+        "equidad_prueba": {"criterio": "1,25×", "tasa_general_legitimos_retenidos_pct": 1.0,
+                           "departamento": {"grupos": [{"grupo": "Cauca", "legitimos_retenidos_pct": 2.1}],
+                                            "marcados": ["Cauca"]}},
+        "importancia_variables": {"destino_nuevo": 617.8},
+    })
+    rep["blindaje_prueba"]["decisiones"] = {"aprobar": 10}
+    (entorno / "models" / "report.json").write_text(json.dumps(rep), encoding="utf-8")
+    m = cliente.get("/v1/admin/modelo").json()
+    assert m["puerta_de_calidad"]["aprobada"] and m["prueba"]["blindaje"]["falsos_positivos_pct"] == 46.3
+    assert m["equidad"]["dimensiones"][0]["dimension"] == "Departamento"
+    assert m["equidad"]["dimensiones"][0]["marcados"] == ["Cauca"]
+    assert m["importancia"][0]["variable"] == "destino_nuevo" and m["importancia"][0]["nombre"]
+    assert m["por_modalidad"][0]["modalidad"] == "Cuenta mula"
+
+
+def test_operacion(cliente):
+    o = cliente.get("/v1/admin/operacion").json()
+    assert o["adaptadores"]["estado_vivo"] == "memory" and o["adaptadores"]["reglas"] == "python"
+    assert o["versiones"]["activa_en_base"] == "base-1" and o["metas"] == {"latencia_ms": 300, "tps": 150}
+    # La bitácora sintética tiene creado_en = 0: no hay tráfico en las últimas 24 h, se usa el último día registrado
+    assert o["decisiones"] == 5 and o["latencia_ms"]["max"] == 6.0 and o["pico_por_segundo"] == 5
