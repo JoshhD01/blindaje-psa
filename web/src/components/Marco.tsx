@@ -12,22 +12,25 @@ function Escudo() {
   );
 }
 
-/** Quién está revisando: hasta cerrar D2-01 la identidad viaja en la cabecera X-Analista. */
-function Identidad() {
-  const { analista, setAnalista } = usePreferencias();
-  const [editando, setEditando] = useState(!analista);
-  const [valor, setValor] = useState(analista);
-  if (editando) {
-    const guardar = (e: FormEvent) => {
+/** Quién está trabajando: hasta cerrar D2-01 la identidad viaja en la cabecera X-Analista o X-Admin. */
+function Identidad({ modoAdmin }: { modoAdmin: boolean }) {
+  const { analista, setAnalista, admin, setAdmin } = usePreferencias();
+  const actual = modoAdmin ? admin : analista;
+  const guardar = modoAdmin ? setAdmin : setAnalista;
+  const [editando, setEditando] = useState(!actual);
+  const [valor, setValor] = useState(actual);
+  const id = modoAdmin ? "admin" : "analista";
+  if (editando || !actual) {
+    const enviar = (e: FormEvent) => {
       e.preventDefault();
       if (!valor.trim()) return;
-      setAnalista(valor);
+      guardar(valor);
       setEditando(false);
     };
     return (
-      <form onSubmit={guardar} className="flex items-center gap-2">
-        <label htmlFor="analista">Tu usuario</label>
-        <input id="analista" name="analista" autoComplete="username" className="control" style={{ width: 170 }} value={valor} maxLength={80} onChange={(e) => setValor(e.target.value)} placeholder="nombre.apellido" />
+      <form onSubmit={enviar} className="flex items-center gap-2">
+        <label htmlFor={id}>{modoAdmin ? "Tu usuario de administración" : "Tu usuario"}</label>
+        <input id={id} name={id} autoComplete="username" className="control" style={{ width: 170 }} value={valor} maxLength={80} onChange={(e) => setValor(e.target.value)} placeholder="nombre.apellido" />
         <button className="btn" type="submit" disabled={!valor.trim()}>
           Usar
         </button>
@@ -36,13 +39,31 @@ function Identidad() {
   }
   return (
     <span className="flex items-center gap-2">
-      Revisa <strong className="font-medium">{analista}</strong>
-      <button type="button" className="btn texto small" onClick={() => setEditando(true)}>
+      {modoAdmin ? "Administra" : "Revisa"} <strong className="font-medium">{actual}</strong>
+      <button type="button" className="btn texto small" onClick={() => { setValor(actual); setEditando(true); }}>
         Cambiar
       </button>
     </span>
   );
 }
+
+const NAV_ANALISTA: [string, string][] = [
+  ["/", "Inicio"],
+  ["/casos", "Por revisar"],
+  ["/revisados", "Revisados"],
+  ["/guia", "Guía"],
+];
+
+const NAV_ADMIN: [string, string][] = [
+  ["/admin", "Resumen"],
+  ["/admin/reglas", "Reglas"],
+  ["/admin/lista", "Lista"],
+  ["/admin/equipo", "Equipo"],
+  ["/admin/modelo", "Modelo"],
+  ["/admin/operacion", "Operación"],
+  ["/admin/cumplimiento", "Cumplimiento"],
+  ["/admin/cuentas", "Cuentas"],
+];
 
 export function Marco({ children }: { children: ReactNode }) {
   const { tema, cambiarTema, incluirPruebas, setIncluirPruebas } = usePreferencias();
@@ -50,6 +71,7 @@ export function Marco({ children }: { children: ReactNode }) {
   const [busqueda, setBusqueda] = useState("");
   const navegar = useNavigate();
   const { pathname } = useLocation();
+  const modoAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
 
   const buscar = (e: FormEvent) => {
     e.preventDefault();
@@ -62,7 +84,7 @@ export function Marco({ children }: { children: ReactNode }) {
   };
 
   const enlace = (a: string, texto: string, extra?: ReactNode) => (
-    <NavLink to={a} end={a === "/"} className="nav" onClick={() => setMenu(false)}>
+    <NavLink to={a} end={a === "/" || a === "/admin"} className="nav" onClick={() => setMenu(false)}>
       {texto}
       {extra}
     </NavLink>
@@ -70,32 +92,33 @@ export function Marco({ children }: { children: ReactNode }) {
 
   return (
     <div className="marco">
-      <header className="superior">
+      <header className={`superior ${modoAdmin ? "admin" : ""}`}>
         <div className="container">
-          <Link to="/" className="marca" aria-label="BLINDAJE PSA, inicio">
+          <Link to={modoAdmin ? "/admin" : "/"} className="marca" aria-label={modoAdmin ? "BLINDAJE PSA, administración" : "BLINDAJE PSA, inicio"}>
             <Escudo />
             <span>BLINDAJE PSA</span>
+            {modoAdmin && <span className="marca-modo">Admin</span>}
           </Link>
           <nav className={`navegacion ${menu ? "abierta" : ""}`} aria-label="Secciones">
-            {enlace("/", "Inicio")}
-            {enlace("/casos", "Por revisar")}
-            {enlace("/revisados", "Revisados")}
-            {enlace("/guia", "Guía")}
+            {(modoAdmin ? NAV_ADMIN : NAV_ANALISTA).map(([a, texto]) => enlace(a, texto))}
           </nav>
-          <form className="buscar" role="search" onSubmit={buscar}>
-            <Search aria-hidden />
-            <input
-              name="buscar"
-              aria-label="Buscar una operación, un cliente o un destino"
-              placeholder="Operación, cliente o destino"
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-            />
-            <button type="submit" className="visually-hidden" tabIndex={-1}>
-              Buscar
-            </button>
-          </form>
-          <button type="button" className="btn icono sin-borde" onClick={cambiarTema} aria-label={tema === "claro" ? "Usar tema oscuro" : "Usar tema claro"}>
+          {/* En administración la búsqueda vive en Cumplimiento: la barra lleva ocho destinos */}
+          {!modoAdmin && (
+            <form className="buscar" role="search" onSubmit={buscar}>
+              <Search aria-hidden />
+              <input
+                name="buscar"
+                aria-label="Buscar una operación, un cliente o un destino"
+                placeholder="Operación, cliente o destino"
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+              />
+              <button type="submit" className="visually-hidden" tabIndex={-1}>
+                Buscar
+              </button>
+            </form>
+          )}
+          <button type="button" className={`btn icono sin-borde ${modoAdmin ? "empuja" : ""}`} onClick={cambiarTema} aria-label={tema === "claro" ? "Usar tema oscuro" : "Usar tema claro"}>
             {tema === "claro" ? <Moon /> : <Sun />}
           </button>
           <button type="button" className="btn icono solo-movil" aria-label={menu ? "Cerrar menú" : "Abrir menú"} aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
@@ -111,7 +134,12 @@ export function Marco({ children }: { children: ReactNode }) {
               <input type="checkbox" name="pruebas" checked={incluirPruebas} onChange={(e) => setIncluirPruebas(e.target.checked)} />
               Incluir operaciones de prueba
             </label>
-            <Identidad />
+            <Identidad key={modoAdmin ? "admin" : "analista"} modoAdmin={modoAdmin} />
+            {modoAdmin ? (
+              <Link to="/" className="enlace-modo">Volver a análisis</Link>
+            ) : (
+              <Link to="/admin" className="enlace-modo">Administración</Link>
+            )}
           </div>
         </div>
       </div>

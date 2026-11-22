@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { RequiereAdmin } from "./components/Admin";
 import { Marco } from "./components/Marco";
 import { ProveedorPreferencias } from "./lib/preferencias";
 import { Caso } from "./pages/Caso";
@@ -14,6 +15,7 @@ import { Casos } from "./pages/Casos";
 import { Guia } from "./pages/Guia";
 import { Inicio } from "./pages/Inicio";
 import { Revisados } from "./pages/Revisados";
+import { ResumenAdmin } from "./pages/admin/Resumen";
 
 const consultas = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 
@@ -29,6 +31,7 @@ createRoot(document.getElementById("raiz")!).render(
               <Route path="/casos/:id" element={<Caso />} />
               <Route path="/revisados" element={<Revisados />} />
               <Route path="/guia" element={<Guia />} />
+              <Route path="/admin" element={<RequiereAdmin><ResumenAdmin /></RequiereAdmin>} />
               <Route path="*" element={<Inicio />} />
             </Routes>
           </Marco>

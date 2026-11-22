@@ -218,7 +218,11 @@ class Revision(BaseModel):
 
 
 @router.post("/casos/{id_transaccion}/revision")
-def revisar(id_transaccion: str, rev: Revision, request: Request, quien: AnalistaDep, bit: BitacoraDep):
+def revisar(id_transaccion: str, rev: Revision, request: Request, quien: AnalistaDep, bit: BitacoraDep,
+            x_admin: str | None = Header(default=None, max_length=80)):
+    if (x_admin or "").strip():
+        # Separación de funciones: el administrador supervisa y gobierna el motor, no revisa casos.
+        raise HTTPException(403, "El administrador no revisa casos: la revisión la hace un analista")
     if rev.bloquear_cuenta and not (rev.etiqueta == "fraude_confirmado" and rev.confirmacion):
         raise HTTPException(422, "Bloquear la cuenta exige fraude confirmado y la confirmación del analista")
     try:

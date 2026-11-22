@@ -20,6 +20,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_
 from pydantic import BaseModel, Field
 
 from blindaje import config
+from blindaje.api_admin import router as router_admin
 from blindaje.api_analistas import router as router_analistas
 from blindaje.audit import AuditLog
 from blindaje.engine import BlindajeEngine
@@ -149,8 +150,9 @@ def metrics():
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
-# ───────────── Interfaz de analistas (web/) ─────────────
+# ───────────── Interfaz de analistas y del administrador (web/) ─────────────
 app.include_router(router_analistas)
+app.include_router(router_admin)
 
 WEB = config.ROOT / "web" / "dist"
 

@@ -1,4 +1,4 @@
-// Cliente de /v1/analista. La identidad viaja en X-Analista hasta que se conecte Supabase (deuda crítica D2-01).
+// Cliente de /v1/analista (el de /v1/admin está en apiAdmin.ts). La identidad viaja en X-Analista o X-Admin hasta que se conecte Supabase (deuda crítica D2-01).
 
 export type Decision = "aprobar" | "desafiar" | "retener" | "rechazar";
 export type Etiqueta = "legitima" | "fraude_confirmado";
@@ -191,16 +191,39 @@ export function guardarAnalista(nombre: string): void {
   }
 }
 
+const CLAVE_ADMIN = "blindaje.admin";
+
+export function adminActual(): string {
+  try {
+    return localStorage.getItem(CLAVE_ADMIN) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function guardarAdmin(nombre: string): void {
+  try {
+    localStorage.setItem(CLAVE_ADMIN, nombre.trim());
+  } catch {
+    /* sin almacenamiento: la identidad dura lo que la pestaña */
+  }
+}
+
 export class ErrorApi extends Error {
   constructor(public status: number, mensaje: string) {
     super(mensaje);
   }
 }
 
-async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
+/** Identidad de quien llama: el analista en /v1/analista, el administrador en /v1/admin (hasta D2-01). */
+function identidad(ruta: string): Record<string, string> {
+  return ruta.startsWith("/v1/admin") ? { "X-Admin": adminActual() } : { "X-Analista": analistaActual() };
+}
+
+export async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
   const r = await fetch(ruta, {
     ...init,
-    headers: { "Content-Type": "application/json", "X-Analista": analistaActual(), ...(init?.headers ?? {}) },
+    headers: { "Content-Type": "application/json", ...identidad(ruta), ...(init?.headers ?? {}) },
   });
   if (!r.ok) {
     let detalle = `${r.status} ${r.statusText}`;
@@ -215,7 +238,7 @@ async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
   return r.json() as Promise<T>;
 }
 
-function consulta(f: FiltrosCola): string {
+export function consulta(f: object): string {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(f)) {
     if (v == null || v === "" || (Array.isArray(v) && v.length === 0)) continue;

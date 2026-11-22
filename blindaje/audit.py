@@ -33,6 +33,31 @@ CREATE TABLE IF NOT EXISTS etiquetas (
 );
 """
 
+# Administración (blindaje/administracion.py): versiones de configuración, solicitudes con doble aprobación,
+# registro de la lista restrictiva, bloqueos devueltos, hábeas data, auditoría del administrador y asignaciones.
+# Se crean al arrancar en SQLite y en PostgreSQL (CREATE TABLE IF NOT EXISTS); {pk}/{real} según el motor.
+TABLAS_ADMIN = {
+    "config_versiones": "id {pk}, version TEXT, origen TEXT, reglas TEXT, umbrales TEXT, version_modelo TEXT, "
+                        "base_id INTEGER, creado_por TEXT, aprobado_por TEXT, solicitud_id INTEGER, motivo TEXT, "
+                        "creado_en {real}, vence_en {real}, activa INTEGER DEFAULT 0, terminada_en {real}, "
+                        "terminada_por TEXT, revisada_por TEXT, revisada_en {real}, nota_revision TEXT",
+    "solicitudes": "id {pk}, tipo TEXT, objeto TEXT, propuesta TEXT, simulacion TEXT, base_id INTEGER, "
+                   "justificacion TEXT, propuesto_por TEXT, estado TEXT, resuelto_por TEXT, resuelto_en {real}, "
+                   "comentario TEXT, creado_en {real}",
+    "lista_restrictiva": "id {pk}, destino TEXT, origen TEXT, id_transaccion TEXT, agregado_por TEXT, motivo TEXT, "
+                         "creado_en {real}, vence_en {real}, quitado_en {real}, quitado_por TEXT, motivo_retiro TEXT",
+    "devoluciones": "id {pk}, id_transaccion TEXT, admin TEXT, comentario TEXT, creado_en {real}, resuelto_por TEXT, "
+                    "resuelto_en {real}, resultado TEXT, nota TEXT",
+    "solicitudes_habeas": "id {pk}, id_cliente TEXT, tipo TEXT, recibida_en TEXT, respuesta TEXT, "
+                          "registrada_por TEXT, creado_en {real}",
+    "auditoria_admin": "id {pk}, quien TEXT, rol TEXT, accion TEXT, objeto TEXT, detalle TEXT, creado_en {real}",
+    "asignaciones": "id_transaccion TEXT PRIMARY KEY, analista TEXT, asignado_por TEXT, creado_en {real}",
+}
+
+
+def esquema_admin(pk: str, real: str) -> list[str]:
+    return [f"CREATE TABLE IF NOT EXISTS {t} ({cols.format(pk=pk, real=real)})" for t, cols in TABLAS_ADMIN.items()]
+
 
 # Columnas agregadas después de la primera versión del esquema: se crean en bitácoras existentes al arrancar.
 # nivel_modelo (D1-04): lo que el modelo decidió solo, antes de las reglas duras.
@@ -46,6 +71,8 @@ class SqliteSink:
         con = self.connect()
         try:
             con.executescript(SQLITE_SCHEMA)
+            for sentencia in esquema_admin("INTEGER PRIMARY KEY AUTOINCREMENT", "REAL"):
+                con.execute(sentencia)
             existentes = {fila[1] for fila in con.execute("PRAGMA table_info(decisiones)")}
             for col, tipo in MIGRACIONES:
                 if col not in existentes:
@@ -74,6 +101,8 @@ class PostgresSink:
         self.url = url or config.DATABASE_URL
         try:
             with self.connect() as con:
+                for sentencia in esquema_admin("SERIAL PRIMARY KEY", "DOUBLE PRECISION"):
+                    con.execute(sentencia)
                 for col, tipo in MIGRACIONES:
                     con.execute(f"ALTER TABLE decisiones ADD COLUMN IF NOT EXISTS {col} {tipo}")
         except psycopg.Error as e:  # la bitácora nunca debe impedir que la API arranque

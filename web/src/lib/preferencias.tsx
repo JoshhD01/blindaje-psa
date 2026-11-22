@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { analistaActual, guardarAnalista } from "./api";
+import { adminActual, analistaActual, guardarAdmin, guardarAnalista } from "./api";
 
 type Tema = "claro" | "oscuro";
 
@@ -10,6 +10,8 @@ interface Preferencias {
   setIncluirPruebas: (v: boolean) => void;
   analista: string;
   setAnalista: (v: string) => void;
+  admin: string;
+  setAdmin: (v: string) => void;
 }
 
 const Ctx = createContext<Preferencias | null>(null);
@@ -40,6 +42,7 @@ export function ProveedorPreferencias({ children }: { children: ReactNode }) {
   const [tema, setTema] = useState<Tema>(temaInicial);
   const [incluirPruebas, setPruebas] = useState(() => leer("blindaje.pruebas") === "1");
   const [analista, setNombre] = useState(analistaActual);
+  const [admin, setNombreAdmin] = useState(adminActual);
 
   useEffect(() => {
     document.documentElement.dataset.theme = tema === "oscuro" ? "dark" : "light";
@@ -61,9 +64,14 @@ export function ProveedorPreferencias({ children }: { children: ReactNode }) {
     setNombre(v.trim());
   }, []);
 
+  const setAdmin = useCallback((v: string) => {
+    guardarAdmin(v);
+    setNombreAdmin(v.trim());
+  }, []);
+
   const valor = useMemo(
-    () => ({ tema, cambiarTema, incluirPruebas, setIncluirPruebas, analista, setAnalista }),
-    [tema, cambiarTema, incluirPruebas, setIncluirPruebas, analista, setAnalista],
+    () => ({ tema, cambiarTema, incluirPruebas, setIncluirPruebas, analista, setAnalista, admin, setAdmin }),
+    [tema, cambiarTema, incluirPruebas, setIncluirPruebas, analista, setAnalista, admin, setAdmin],
   );
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }
