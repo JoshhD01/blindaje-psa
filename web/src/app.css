@@ -155,6 +155,7 @@ h1, h2, h3 { max-width: none; }
 .btn.icono.sin-borde { border-color: transparent; }
 .btn.icono.sin-borde:hover { background: var(--color-paper-2); color: var(--color-ink); }
 .btn:disabled, .btn:disabled:hover { opacity: 0.55; cursor: not-allowed; background: transparent; color: var(--color-ink); border-color: var(--color-ink); }
+.btn.texto:disabled, .btn.texto:disabled:hover { border-color: transparent; }
 .btn.primario:disabled, .btn.primario:disabled:hover { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); }
 .campo { display: grid; gap: var(--space-xs); }
 .campo label, .campo .lbl { font-size: var(--text-sm); font-weight: 500; }
