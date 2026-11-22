@@ -306,6 +306,23 @@ ol.lista { list-style: decimal; padding-left: var(--space-lg); margin: 0; }
 .hecho { padding: var(--space-xs) var(--space-sm); border-left: var(--rule-bar) solid var(--color-accent); background: var(--color-paper-2); }
 .campana-form { border: 0; border-top: var(--rule-hair) solid var(--color-rule); margin: var(--space-xs) 0 0; padding: var(--space-md) 0 0; display: grid; gap: var(--space-sm); }
 
+/* Documento imprimible (expediente y hábeas data): una columna de lectura, secciones con regla de tinta */
+.documento { max-width: 880px; display: grid; gap: var(--space-xl); }
+.doc-cabeza { display: grid; gap: var(--space-xs); padding-bottom: var(--space-md); border-bottom: var(--rule-bar) solid var(--color-ink); }
+.doc-cabeza h1 { font-size: var(--text-display); line-height: 1.05; }
+.doc-seccion { display: grid; gap: var(--space-sm); break-inside: avoid; }
+.doc-seccion > h2 { font-size: var(--text-section); font-weight: 700; padding-top: var(--space-sm); border-top: var(--rule-hair) solid var(--color-rule); }
+.doc-datos dd { text-align: left; }
+.doc-pie { padding-top: var(--space-md); border-top: var(--rule-hair) solid var(--color-rule); }
+@media print {
+  .superior, .estado, .no-imprimir { display: none !important; }
+  :root, :root[data-theme="dark"] { --color-paper: #fff; --color-paper-2: #f3f3f3; --color-paper-3: #fff; --color-ink: #000; --color-ink-2: #222; --color-muted: #555; --color-rule: #bbb; }
+  body { background: #fff; color: #000; }
+  .hoja { padding: 0; max-width: none; }
+  .documento { max-width: none; }
+  .tabla tbody tr:hover td { background: none; }
+}
+
 /* ───────────── Tableta y teléfono ───────────── */
 @media (max-width: 75rem) {
   /* Administración: ocho destinos no caben junto a la marca; el menú se pliega antes que el del analista */

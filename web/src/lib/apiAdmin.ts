@@ -1,5 +1,5 @@
 // Cliente de /v1/admin. La identidad viaja en X-Admin hasta que se conecte Supabase (deuda crítica D2-01).
-import { consulta, pedir, type CasoResumen, type Evaluacion } from "./api";
+import { consulta, pedir, type CasoDetalle, type CasoResumen, type Decision, type Etiqueta, type Evaluacion } from "./api";
 
 export interface RegistroAuditoria {
   id: number;
@@ -312,4 +312,60 @@ export interface VistaOperacion {
 export const apiMotor = {
   modelo: () => pedir<VistaModelo>("/v1/admin/modelo"),
   operacion: () => pedir<VistaOperacion>("/v1/admin/operacion"),
+};
+
+// ───────────── cumplimiento ─────────────
+
+export interface DecisionBitacora {
+  id_transaccion: string;
+  fecha_hora: string;
+  id_cliente: string;
+  id_destino: string;
+  operacion: string;
+  monto_cop: number;
+  decision: Decision;
+  razones: string[];
+  reglas: string[];
+  version_modelo: string;
+  version_reglas: string;
+  etiqueta: Etiqueta | null;
+  analista: string | null;
+  bloqueo_cuenta: boolean;
+}
+
+export interface Expediente extends CasoDetalle {
+  destino_en_lista: boolean | null;
+  lista: { id: number; destino: string; origen: string; agregado_por: string | null; motivo: string | null; creado_en: number; quitado_en: number | null; quitado_por: string | null }[];
+  auditoria: RegistroAuditoria[];
+  generado_por: string;
+  generado_en: number;
+}
+
+export interface SolicitudHabeas {
+  id: number;
+  id_cliente: string;
+  tipo: "consulta" | "supresion";
+  recibida_en: string;
+  respuesta: string;
+  registrada_por: string;
+  creado_en: number;
+}
+
+export interface ReporteHabeas {
+  id_cliente: string;
+  operaciones: DecisionBitacora[];
+  resumen: { operaciones: number; detenidas: number; desafiadas: number; revisadas: number; bloqueos: number; como_destino: number; en_lista_restrictiva: boolean | null };
+  solicitudes: SolicitudHabeas[];
+  finalidad: string;
+  generado_por: string;
+  generado_en: number;
+}
+
+export const apiCumplimiento = {
+  buscar: (texto: string) => pedir<{ texto: string; total: number; decisiones: DecisionBitacora[] }>(`/v1/admin/buscar${consulta({ texto })}`),
+  expediente: (id: string) => pedir<Expediente>(`/v1/admin/expediente/${encodeURIComponent(id)}`),
+  habeas: (cliente: string) => pedir<ReporteHabeas>(`/v1/admin/habeas/${encodeURIComponent(cliente)}`),
+  solicitudesHabeas: () => pedir<{ solicitudes: SolicitudHabeas[] }>("/v1/admin/habeas"),
+  registrarHabeas: (id_cliente: string, tipo: "consulta" | "supresion", recibida_en: string, respuesta: string) =>
+    pedir<{ id: number; respuesta: string }>("/v1/admin/habeas", { method: "POST", body: JSON.stringify({ id_cliente, tipo, recibida_en, respuesta: respuesta || null }) }),
 };

@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from blindaje import config, simulacion
 from blindaje.administracion import Administracion
 from blindaje.api_analistas import _cola, _evaluacion, _resumen_caso
+from blindaje.api_analistas import caso as caso_analista
 from blindaje.cola import MODALIDADES, OPERACIONES, precision_reglas
 from blindaje.configuracion import (
     CAMPANA_MAX_H,
@@ -522,3 +523,101 @@ def operacion(request: Request, adm: AdmDep, conf: ConfDep, _quien: AdminDep):
         "grafana": config.GRAFANA_URL,
         "sincronizacion_s": config.ADMIN_SYNC_S,
     }
+
+
+# ───────────── cumplimiento: búsqueda, expediente, hábeas data ─────────────
+
+NO_PROCEDE = ("No procede la supresión: la bitácora de decisiones se conserva por obligación legal (SARLAFT e "
+              "instrucciones de la Superintendencia Financiera sobre riesgo operacional). Se informa al titular qué "
+              "datos se tienen y para qué.")
+
+
+class Habeas(BaseModel):
+    id_cliente: str = Field(min_length=2, max_length=40)
+    tipo: Literal["consulta", "supresion"]
+    recibida_en: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    respuesta: str | None = Field(default=None, max_length=2000)
+
+
+def _decisiones_de(adm: Administracion, where: str, params: tuple, limite: int = 500) -> list[dict]:
+    filas = adm._filas(
+        "SELECT d.id_transaccion, d.fecha_hora, d.id_cliente, d.id_destino, d.tipo_operacion, d.monto_cop, "
+        "d.decision, d.razones, d.reglas, d.version_modelo, d.version_reglas, e.etiqueta, e.analista, "
+        "e.bloqueo_cuenta FROM decisiones d LEFT JOIN etiquetas e ON e.id_transaccion = d.id_transaccion "
+        f"WHERE {where} ORDER BY d.fecha_hora DESC", params)[:limite]
+    for f in filas:
+        f["razones"] = json.loads(f.get("razones") or "[]")
+        f["reglas"] = json.loads(f.get("reglas") or "[]")
+        f["operacion"] = OPERACIONES.get(f["tipo_operacion"], f["tipo_operacion"])
+        f["bloqueo_cuenta"] = bool(f.get("bloqueo_cuenta"))
+    return filas
+
+
+@router.get("/buscar")
+def buscar(adm: AdmDep, _quien: AdminDep, texto: Annotated[str, Query(min_length=2, max_length=60)],
+           limite: Annotated[int, Query(ge=1, le=500)] = 200):
+    """Toda la bitácora (no solo la cola): operación, cliente o destino."""
+    t = texto.strip().upper()
+    filas = _decisiones_de(adm, "UPPER(d.id_transaccion) LIKE ? OR UPPER(d.id_cliente) = ? OR UPPER(d.id_destino) = ?",
+                           (f"%{t}%", t, t), limite)
+    return {"texto": t, "total": len(filas), "decisiones": filas}
+
+
+@router.get("/expediente/{id_transaccion}")
+def expediente(id_transaccion: str, request: Request, adm: AdmDep, quien: AdminDep):
+    """Todo lo que justifica una decisión, para un auditor, la Superintendencia o la Fiscalía. Sin umbrales."""
+    id_ = id_transaccion.strip().upper()
+    detalle = caso_analista(id_, adm)          # mismo detalle que ve el analista (razones, reglas, SHAP)
+    lista = getattr(request.app.state, "lista", None)
+    en_lista = lista.en_lista(str(detalle["id_destino"])) if lista else None
+    adm.auditar(quien, "ver_expediente", id_)
+    return {
+        **detalle,
+        "destino_en_lista": en_lista,
+        "lista": adm._filas("SELECT * FROM lista_restrictiva WHERE destino = ? ORDER BY creado_en",
+                            (str(detalle["id_destino"]),)),
+        "auditoria": [a for a in adm.auditoria(objeto=id_, limite=100) if a["accion"] != "ver_expediente"],
+        "generado_por": quien,
+        "generado_en": time.time(),
+    }
+
+
+@router.get("/habeas")
+def ver_habeas(adm: AdmDep, _quien: AdminDep):
+    return {"solicitudes": adm._filas("SELECT * FROM solicitudes_habeas ORDER BY creado_en DESC")}
+
+
+@router.get("/habeas/{id_cliente}")
+def consultar_habeas(id_cliente: str, request: Request, adm: AdmDep, quien: AdminDep):
+    """Qué sabe BLINDAJE PSA de un cliente (Ley 1581): sus operaciones calificadas, revisiones y listas."""
+    c = id_cliente.strip().upper()
+    ops = _decisiones_de(adm, "UPPER(d.id_cliente) = ?", (c,), 5000)
+    como_destino = adm._consulta("SELECT COUNT(*) AS n FROM decisiones WHERE UPPER(id_destino) = ?", (c,))["n"].iloc[0]
+    lista = getattr(request.app.state, "lista", None)
+    adm.auditar(quien, "consultar_habeas", c, {"operaciones": len(ops)})
+    return {
+        "id_cliente": c,
+        "operaciones": ops,
+        "resumen": {"operaciones": len(ops), "detenidas": sum(o["decision"] in ("retener", "rechazar") for o in ops),
+                    "desafiadas": sum(o["decision"] == "desafiar" for o in ops),
+                    "revisadas": sum(o["etiqueta"] is not None for o in ops),
+                    "bloqueos": sum(o["bloqueo_cuenta"] for o in ops),
+                    "como_destino": int(como_destino),
+                    "en_lista_restrictiva": lista.en_lista(c) if lista else None},
+        "solicitudes": adm._filas("SELECT * FROM solicitudes_habeas WHERE id_cliente = ? ORDER BY creado_en DESC", (c,)),
+        "finalidad": "Prevenir el fraude antes de autorizar cada operación (Ley 1581 de 2012 y Ley 1266 de 2008). "
+                     "No se usan departamento, edad, saldo en bruto ni tipo de cliente para decidir.",
+        "generado_por": quien,
+        "generado_en": time.time(),
+    }
+
+
+@router.post("/habeas")
+def registrar_habeas(h: Habeas, adm: AdmDep, quien: AdminDep):
+    c = h.id_cliente.strip().upper()
+    respuesta = (h.respuesta or "").strip() or (NO_PROCEDE if h.tipo == "supresion" else
+                                                 "Se entregó el reporte de los datos que tiene BLINDAJE PSA.")
+    id_ = adm._insertar("INSERT INTO solicitudes_habeas (id_cliente, tipo, recibida_en, respuesta, registrada_por, "
+                        "creado_en) VALUES (?, ?, ?, ?, ?, ?)", (c, h.tipo, h.recibida_en, respuesta, quien, time.time()))
+    adm.auditar(quien, "registrar_habeas", c, {"tipo": h.tipo, "solicitud": id_})
+    return {"id": id_, "id_cliente": c, "tipo": h.tipo, "respuesta": respuesta}

@@ -439,3 +439,35 @@ def test_operacion(cliente):
     assert o["versiones"]["activa_en_base"] == "base-1" and o["metas"] == {"latencia_ms": 300, "tps": 150}
     # La bitácora sintética tiene creado_en = 0: no hay tráfico en las últimas 24 h, se usa el último día registrado
     assert o["decisiones"] == 5 and o["latencia_ms"]["max"] == 6.0 and o["pico_por_segundo"] == 5
+
+
+# ───────────── cumplimiento ─────────────
+
+def test_buscar_en_toda_la_bitacora(cliente):
+    r = cliente.get("/v1/admin/buscar", params={"texto": "c01020"}).json()
+    assert r["total"] == 5                                     # incluye la aprobada, no solo la cola
+    assert cliente.get("/v1/admin/buscar", params={"texto": "EXT2"}).json()["decisiones"][0]["id_transaccion"] == "T-MODELO"
+    assert cliente.get("/v1/admin/buscar", params={"texto": "T-CAJ"}).json()["total"] == 1
+
+
+def test_expediente_sin_umbrales_y_auditado(cliente):
+    revisar(cliente, "T-REGLA", "luis", bloquear_cuenta=True)
+    e = cliente.get("/v1/admin/expediente/t-regla").json()
+    assert e["id_transaccion"] == "T-REGLA" and e["revisiones"][0]["analista"] == "luis"
+    assert e["version_reglas"] == "python:prueba" and e["destino_en_lista"] is True
+    assert e["lista"][0]["origen"] == "caso" and e["generado_por"] == "ana"
+    texto = json.dumps(e)
+    assert "retener\": 0.5" not in texto and "umbrales" not in texto      # nunca los umbrales
+    assert cliente.get("/v1/admin/auditoria", params={"accion": "ver_expediente"}).json()["registros"][0]["objeto"] == "T-REGLA"
+    assert cliente.get("/v1/admin/expediente/NO-EXISTE").status_code == 404
+
+
+def test_habeas_consulta_y_supresion_que_no_borra(cliente):
+    h = cliente.get("/v1/admin/habeas/c01020").json()
+    assert h["resumen"]["operaciones"] == 5 and h["resumen"]["detenidas"] == 4
+    r = cliente.post("/v1/admin/habeas", json={"id_cliente": "C01020", "tipo": "supresion", "recibida_en": "2026-11-20"})
+    assert r.status_code == 200 and "No procede" in r.json()["respuesta"]
+    assert cliente.get("/v1/admin/habeas/C01020").json()["resumen"]["operaciones"] == 5     # no se borró nada
+    assert cliente.get("/v1/admin/habeas").json()["solicitudes"][0]["tipo"] == "supresion"
+    mala = cliente.post("/v1/admin/habeas", json={"id_cliente": "C01020", "tipo": "consulta", "recibida_en": "ayer"})
+    assert mala.status_code == 422
