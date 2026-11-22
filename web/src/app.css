@@ -279,8 +279,9 @@ ol.lista { list-style: decimal; padding-left: var(--space-lg); margin: 0; }
 .dl-filas dd { margin: 0; text-align: right; }
 
 /* ───────────── Administración ───────────── */
-/* Modo campaña: la única banda de atención de la pantalla, regla ámbar a la izquierda */
-.banda-campana { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-md); margin-bottom: var(--space-xl); padding: var(--space-md) var(--space-lg); background: var(--color-paper-3); border: var(--rule-bar) solid var(--color-ink); border-left: 8px solid var(--color-accent-2); }
+/* Banda de atención (modo campaña, bloqueos devueltos, maqueta): borde de tinta y un cuadro ámbar antes del título */
+.banda-campana { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-md); margin-bottom: var(--space-xl); padding: var(--space-md) var(--space-lg); background: var(--color-paper-3); border: var(--rule-bar) solid var(--color-ink); }
+.banda-campana strong::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: var(--space-xs); background: var(--color-accent-2); vertical-align: -1px; }
 .banda-campana > div { display: grid; gap: var(--space-2xs); min-width: 0; flex: 1 1 420px; }
 .fila-caso.ancha { grid-template-columns: minmax(0, 1fr) 440px; }
 .lado-fijo { position: sticky; top: calc(var(--barra) + var(--space-lg)); }
@@ -290,7 +291,8 @@ ol.lista { list-style: decimal; padding-left: var(--space-lg); margin: 0; }
 .reglas-admin > li { display: grid; gap: var(--space-md); padding: var(--space-md) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
 .reglas-admin > li:first-child { padding-top: 0; }
 .reglas-admin > li.apagada .cabeza .font-medium { text-decoration: line-through; text-decoration-thickness: 1px; }
-.reglas-admin > li > .parametros, .reglas-admin > li > .conjunto { padding-left: 26px; }
+/* Alineado con el texto del check: casilla de 16 px más su separación */
+.reglas-admin > li > .parametros, .reglas-admin > li > .conjunto { padding-left: calc(var(--space-md) + var(--space-sm)); }
 .reglas-admin .cabeza { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-sm) var(--space-lg); }
 .reglas-admin .cabeza .check { flex: 1 1 360px; }
 .reglas-admin .cifras { display: grid; justify-items: end; gap: var(--space-3xs); text-align: right; }
@@ -317,8 +319,9 @@ ol.lista { list-style: decimal; padding-left: var(--space-lg); margin: 0; }
 .doc-pie { padding-top: var(--space-md); border-top: var(--rule-hair) solid var(--color-rule); }
 @media print {
   .superior, .estado, .no-imprimir { display: none !important; }
-  :root, :root[data-theme="dark"] { --color-paper: #fff; --color-paper-2: #f3f3f3; --color-paper-3: #fff; --color-ink: #000; --color-ink-2: #222; --color-muted: #555; --color-rule: #bbb; }
-  body { background: #fff; color: #000; }
+  /* Papel claro al imprimir aunque la pantalla esté en tema oscuro: los tokens del tema claro */
+  :root, :root[data-theme="dark"] { --color-paper: oklch(99% 0.002 250); --color-paper-2: oklch(96% 0.004 250); --color-paper-3: oklch(99% 0.002 250); --color-ink: oklch(18% 0.014 262); --color-ink-2: oklch(28% 0.012 262); --color-muted: oklch(45% 0.012 255); --color-rule: oklch(80% 0.008 255); }
+  body { background: var(--color-paper); color: var(--color-ink); }
   .hoja { padding: 0; max-width: none; }
   .documento { max-width: none; }
   .tabla tbody tr:hover td { background: none; }

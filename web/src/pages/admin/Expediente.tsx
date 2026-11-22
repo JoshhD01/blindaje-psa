@@ -25,7 +25,7 @@ export function BarraDocumento({ volver, texto }: { volver: string; texto: strin
         <ArrowLeft size={14} aria-hidden /> {texto}
       </Link>
       <button type="button" className="btn" onClick={() => window.print()}>
-        <Printer aria-hidden /> Imprimir o guardar en PDF
+        <Printer aria-hidden /> Imprimir o PDF
       </button>
     </div>
   );
