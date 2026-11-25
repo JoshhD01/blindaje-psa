@@ -103,6 +103,7 @@ python -m blindaje.train        # ~30 s
 2. XGBoost: número de árboles elegido con julio y reentrenado con may–jul.
 3. Agosto: calibración isotónica y umbrales. RETENER = máximo fraude detectado con precisión ≥ 55 %; DESAFIAR = la franja siguiente hasta el 3 % de las operaciones (`--target-precision`, `--challenge-budget`).
 4. Septiembre–octubre (nunca visto): comparación con el motor actual en la misma ventana → `models/report.json`, que incluye la puerta de calidad, el detalle por modalidad, la fricción, la auditoría de equidad y la proyección a la prevalencia real.
+5. Agosto puntuado → `models/simulacion_agosto.pkl`, que usa la administración para simular cambios de reglas y umbrales (Paso H). Solo lo escribe este paso: si `models/` viene de otro equipo o es anterior a la rama `admin`, hay que reentrenar.
 
 ### Paso D — Reglas duras (Seguridad + Cumplimiento)
 `blindaje/rules.py` ≡ `policies/blindaje.rego` (mismo contrato). Aplican siempre; gana la decisión más estricta.
@@ -155,7 +156,7 @@ En http://127.0.0.1:8000/app/admin (enlace «Administración» en la franja), mi
 - **Cumplimiento:** búsqueda en toda la bitácora, expediente imprimible (sin umbrales), hábeas data (reporte y registro; la supresión no borra) y auditoría.
 - **Cuentas:** maqueta hasta cerrar D2-01 (D2-02).
 
-Para la simulación: `python -m blindaje.train` una vez (escribe `models/simulacion_agosto.pkl`).
+Para la simulación: `python -m blindaje.train` una vez (escribe `models/simulacion_agosto.pkl`). Sin ese archivo la pantalla muestra los cambios pero no las métricas, con la nota «Sin simulación: falta models/simulacion_agosto.pkl»; `GET /v1/admin/config` lo dice en `simulacion_disponible`.
 
 ### Paso I — Simulador del cliente (Producto/UX)
 ```powershell
@@ -257,6 +258,8 @@ Medido por el **sandbox oficial** (`models/sandbox_metrics.json`, 41.575 operaci
 
 ## 7. Guion de la demo (5 minutos)
 
+Antes de empezar, en el equipo de la demo: `python -m blindaje.train` (~20 s, determinista; deja el modelo, los umbrales y `models/simulacion_agosto.pkl`) y luego `python -m blindaje.warm_state`. Comprobar que existe `models/simulacion_agosto.pkl`; sin él, el paso 6 se queda sin métricas.
+
 1. **El problema (30 s):** hoy el fraude se detecta hasta 15 minutos después y el dinero sale en segundos. En sep–oct el motor actual tiene 91,7 % de falsos positivos y alerta el 56,5 % del fraude.
 2. **Una operación normal (30 s):** `/app/cliente` → pagar un servicio frecuente desde el celular → «Listo, enviado» en milisegundos, sin fricción (o `requests.http`).
 3. **Una toma de cuenta (1 min):** en el simulador, «Sospechosa» → SIM swap → Enviar: el celular dice «Detuvimos tu operación» y el panel muestra RETENER con la regla y las razones; «Ver en la cola del analista» lleva al caso (o `bridge --mostrar --limite 500`).
@@ -284,6 +287,7 @@ Medido por el **sandbox oficial** (`models/sandbox_metrics.json`, 41.575 operaci
 | Cada llamada tarda ~2 s | Usar `127.0.0.1` en vez de `localhost` (Windows intenta IPv6 primero). |
 | `FileNotFoundError: models/metadata.json` | Falta `python -m blindaje.train`. |
 | Lista: «N destinos del registro no bloquean envíos» | Se recargó el estado (puente o `POST /v1/estado/recargar`). Botón «Volver a aplicar el registro» en `/app/admin/lista`. |
+| Administración: «Sin simulación: falta models/simulacion_agosto.pkl» | `python -m blindaje.train` (el archivo solo sale de ahí). La simulación lo toma sin reiniciar; reiniciar la API igual, para que cargue el modelo reentrenado. |
 | Métricas del sandbox infladas o estado raro | El puente reinicia el sandbox y recarga el estado; si la API usa Valkey, repetir `warm_state`. |
 | `ports are not available ... 5432` | Hay un Postgres local; el compose usa 15432. |
 | `opa test` no encuentra `/policies` en Git Bash | `MSYS_NO_PATHCONV=1 docker compose run --rm opa test /policies -v` |
