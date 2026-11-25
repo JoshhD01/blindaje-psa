@@ -103,7 +103,6 @@ def test_sembrar_valida(cliente):
     lejos = {"id_cliente": "C1", "ahora": "2026-11-24 15:00:00",
              "antecedentes": [{"tipo": "evento", "hace_s": 3 * 86_400, "datos": {"tipo_evento": "cambio_clave"}}]}
     assert cliente.post("/v1/demo/sembrar", json=lejos).status_code == 422
-    assert cliente.post("/v1/demo/escenario", json={"modalidad": "inventada"}).status_code == 422
 
 
 def test_simulador_se_ve_en_la_cola_y_demo_no():
@@ -113,6 +112,12 @@ def test_simulador_se_ve_en_la_cola_y_demo_no():
 
 
 # ───────────── con los datos del caso ─────────────
+
+@needs_data
+def test_escenario_valida_la_modalidad(cliente):
+    # Sin los datos, ConDatos responde 503 antes de validar el cuerpo: por eso va aquí y no en test_sembrar_valida
+    assert cliente.post("/v1/demo/escenario", json={"modalidad": "inventada"}).status_code == 422
+
 
 @needs_data
 def test_perfil_sin_datos_sensibles():
