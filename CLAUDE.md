@@ -117,7 +117,7 @@ Invariantes que cruzan archivos:
   avanza (el estado no admite operaciones del pasado). Pruebas: `tests/test_api_demo.py`, `web/src/lib/simulador.test.ts`.
 - **Origen de una detención** (`cola.origen`): «reglas» solo si el modelo la dejaba pasar (aprobar/desafiar); si el modelo
   ya la retenía y una regla la subió a rechazar, es «modelo y reglas».
-- **Lista restrictiva desde la interfaz:** solo entran destinos que cumplen `datos.LISTABLE_RE` (cuentas y comercios);
+- **Lista restrictiva desde la interfaz y desde `POST /v1/lista`** (422 si no cumple, con o sin bitácora): solo entran destinos que cumplen `datos.LISTABLE_RE` (cuentas y comercios);
   un cajero o corresponsal bloquearía a todos los clientes de ese punto.
 - **Configuración:** todo por variables de entorno en `blindaje/config.py` (carga `.env` sin pisar lo ya definido).
   `POST /v1/estado/recargar` solo existe con `BLINDAJE_MODO_PRUEBAS=1`; el puente lo necesita para no contaminar las

@@ -105,9 +105,9 @@ def casos() -> list[Caso]:
                   {"rechazar"}, {"LISTA_RESTRICTIVA"}, lista=["EXT-PRUEBA-LISTA"]))
     c.append(Caso("regla", "lista_restrictiva_cuenta_yuma",
                   "cuenta Yuma reportada → desafiar (también recibe pagos legítimos)",
-                  txn("C03244", "10:20:00", "transferencia_inmediata", 50000, 500000, "CPRUEBA-LISTA",
+                  txn("C03244", "10:20:00", "transferencia_inmediata", 50000, 500000, "C9PRUEBA-LISTA",
                       "cuenta_yuma", "DPRUEBA-YU", antiguedad=900),
-                  AL_MENOS_DESAFIAR, {"LISTA_RESTRICTIVA"}, lista=["CPRUEBA-LISTA"]))
+                  AL_MENOS_DESAFIAR, {"LISTA_RESTRICTIVA"}, lista=["C9PRUEBA-LISTA"]))
     c.append(Caso("regla", "dispositivo_y_destino_nuevos",
                   "dispositivo nuevo enviando ≥ 200.000 a un destino nuevo → al menos desafiar",
                   txn("C03385", "11:00:00", "transferencia_inmediata", 250000, 900000, "EXT-PRUEBA-DD",

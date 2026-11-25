@@ -145,12 +145,17 @@ async def eventos(evs: Evento | list[Evento]):
 
 @app.post("/v1/lista")
 async def lista(item: Lista):
+    # Solo cuentas y comercios (datos.LISTABLE_RE), con o sin bitácora: un cajero o un corresponsal en la lista
+    # bloquearía a todos sus clientes. Antes un destino no listable entraba directo al estado y sin registro.
+    destino = item.destino.strip().upper()
+    if not listable(destino):
+        raise HTTPException(422, f"{destino} no es una cuenta ni un comercio: no entra a la lista restrictiva")
     registro = getattr(app.state, "lista", None)
-    if registro is not None and listable(item.destino):
-        registro.agregar(item.destino, "api", "api")       # queda en el registro de la administración
+    if registro is not None:
+        registro.agregar(destino, "api", "api")            # queda en el registro de la administración
     else:
-        engine.lista(item.destino)
-    return {"agregado": item.destino}
+        engine.lista(destino)
+    return {"agregado": destino}
 
 
 @app.post("/v1/estado/recargar", include_in_schema=config.MODO_PRUEBAS)

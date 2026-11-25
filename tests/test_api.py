@@ -90,6 +90,11 @@ def test_eventos_uno_o_lista(falso):
 
 def test_lista_y_salud(falso):
     assert falso.post("/v1/lista", json={"destino": "EXT9"}).json() == {"agregado": "EXT9"}
+    assert falso.post("/v1/lista", json={"destino": " com42 "}).json() == {"agregado": "COM42"}
+    # Un cajero o un corresponsal bloquearía a todos sus clientes: no entra, ni siquiera sin bitácora
+    for no_listable in ("CAJ032", "COR0815", "CPRUEBA"):
+        r = falso.post("/v1/lista", json={"destino": no_listable})
+        assert r.status_code == 422 and "no entra" in r.json()["detail"]
     s = falso.get("/v1/salud").json()
     assert s == {"estado": "ok", "version_modelo": "falso-1", "estado_vivo": "memory",
                  "reglas": "python:prueba", "bitacora_descartadas": 0}
