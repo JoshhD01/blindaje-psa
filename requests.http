@@ -4,17 +4,20 @@ GET http://127.0.0.1:8000/v1/salud
 ### Operación normal: pago de servicios habitual
 POST http://127.0.0.1:8000/v1/score
 Content-Type: application/json
+X-API-Key: {{$dotenv BLINDAJE_API_KEY}}
 
 {"id_transaccion":"DEMO-0001","fecha_hora":"2026-10-15 12:10:00","id_cliente":"C00002","tipo_operacion":"pago_servicios","canal":"app","monto_cop":85000,"saldo_antes_cop":640000,"id_destino":"SRV004","tipo_destino":"servicio","destino_nuevo":0,"id_dispositivo":"DDEMO002","dispositivo_nuevo":0,"cambio_clave_24h":0,"cambio_sim_48h":0,"departamento_ip":"Bogotá D.C.","ip_departamento_distinto":0,"antiguedad_cuenta_dias":1875}
 
 ### Toma de cuenta: dispositivo nuevo + cambio de clave + destino nuevo + casi todo el saldo, de madrugada
 POST http://127.0.0.1:8000/v1/score
 Content-Type: application/json
+X-API-Key: {{$dotenv BLINDAJE_API_KEY}}
 
 {"id_transaccion":"DEMO-0002","fecha_hora":"2026-10-15 02:41:00","id_cliente":"C00003","tipo_operacion":"transferencia_inmediata","canal":"app","monto_cop":1450000,"saldo_antes_cop":1500000,"id_destino":"EXT99001","tipo_destino":"otra_entidad","destino_nuevo":1,"id_dispositivo":"DNUEVO99","dispositivo_nuevo":1,"cambio_clave_24h":1,"cambio_sim_48h":0,"departamento_ip":"Antioquia","ip_departamento_distinto":1,"antiguedad_cuenta_dias":2300}
 
 ### Evento de sesión (intento fallido)
 POST http://127.0.0.1:8000/v1/eventos
 Content-Type: application/json
+X-API-Key: {{$dotenv BLINDAJE_API_KEY}}
 
 [{"fecha_hora":"2026-10-15 02:35:00","id_cliente":"C00003","tipo_evento":"inicio_sesion","id_dispositivo":"DNUEVO99","resultado":"fallido"}]

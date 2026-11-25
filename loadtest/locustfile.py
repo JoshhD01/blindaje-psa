@@ -20,6 +20,7 @@ import gevent
 from locust import FastHttpUser, constant_throughput, task
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from blindaje import config  # noqa: E402
 from blindaje.datos import load_transacciones, operaciones_api  # noqa: E402
 
 LIMITE_S = 0.3          # meta del caso: decisión en menos de 300 ms
@@ -27,6 +28,7 @@ _tx = load_transacciones()
 _tx = _tx[_tx["fecha_hora"] >= "2026-09-01"]
 POOL = operaciones_api(_tx.sample(n=min(20_000, len(_tx)), random_state=7))
 _seq = itertools.count()
+CORRIDA = time.strftime("%H%M%S")    # ids únicos por corrida: un id repetido devuelve la decisión guardada
 
 
 class Orquestador(FastHttpUser):
@@ -38,9 +40,10 @@ class Orquestador(FastHttpUser):
     @task
     def score(self):
         t = dict(random.choice(POOL))
-        t["id_transaccion"] = f"L{next(_seq):09d}"
+        t["id_transaccion"] = f"L{CORRIDA}-{next(_seq):09d}"
         t0 = time.perf_counter()
-        with self.client.post("/v1/score", json=t, name="/v1/score", catch_response=True) as r:
+        with self.client.post("/v1/score", json=t, name="/v1/score", catch_response=True,
+                              headers=config.cabeceras_servicio()) as r:
             if r.status_code != 200:
                 r.failure(f"HTTP {r.status_code}")
             elif time.perf_counter() - t0 > LIMITE_S:

@@ -12,6 +12,7 @@ import pickle
 import random
 import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 
 from blindaje import config
@@ -20,6 +21,9 @@ from blindaje.features import apply_event, apply_txn, dest_is_account, new_clien
 TTL_S = 8 * 86_400
 REINTENTOS = 50
 ESPERA_MAX_S = 0.02     # tope de la espera aleatoria entre reintentos (backoff exponencial con jitter)
+
+
+IDEM_MAX = 500_000      # en memoria: ids recordados como máximo (se olvidan los más viejos)
 
 
 class MemoryStore:
@@ -31,6 +35,27 @@ class MemoryStore:
         self.lista: set[str] = set()
         self.apertura = apertura or {}
         self.lock = threading.Lock()
+        self.vistos: OrderedDict[str, dict] = OrderedDict()
+
+    # --- idempotencia (D2-10): cada id_transaccion / id_evento se aplica una sola vez
+    def reservar(self, clave: str, huella: str) -> dict | None:
+        """None si la clave es nueva (queda reservada); si no, lo guardado: {"h": huella, "r": respuesta | None}."""
+        with self.lock:
+            previo = self.vistos.get(clave)
+            if previo is not None:
+                return previo
+            self.vistos[clave] = {"h": huella, "r": None}
+            while len(self.vistos) > IDEM_MAX:
+                self.vistos.popitem(last=False)
+            return None
+
+    def recordar(self, clave: str, huella: str, respuesta) -> None:
+        with self.lock:
+            self.vistos[clave] = {"h": huella, "r": respuesta}
+
+    def liberar(self, clave: str) -> None:
+        with self.lock:
+            self.vistos.pop(clave, None)
 
     # --- lectura para calificar
     def read(self, orig: str, dest: str):
@@ -71,6 +96,7 @@ class MemoryStore:
             d = pickle.load(f)  # noqa: S301
         with self.lock:
             self.clients, self.dests, self.lista = d["clients"], d["dests"], d["lista"]
+            self.vistos = OrderedDict()     # lo aplicado después del snapshot deja de contar como visto
 
     def reload(self, path: Path) -> None:
         """Vuelve al estado del snapshot (descarta todo lo aplicado después)."""
@@ -89,6 +115,18 @@ class ValkeyStore:
     @staticmethod
     def _load(raw):
         return json.loads(raw) if raw else None
+
+    # --- idempotencia (D2-10): SET NX reserva la clave entre todos los procesos; replace_with (flushdb) la olvida
+    def reservar(self, clave: str, huella: str) -> dict | None:
+        if self.r.set(f"i:{clave}", json.dumps({"h": huella, "r": None}), nx=True, ex=config.IDEM_TTL_S):
+            return None
+        return self._load(self.r.get(f"i:{clave}")) or {"h": huella, "r": None}
+
+    def recordar(self, clave: str, huella: str, respuesta) -> None:
+        self.r.set(f"i:{clave}", json.dumps({"h": huella, "r": respuesta}), ex=config.IDEM_TTL_S)
+
+    def liberar(self, clave: str) -> None:
+        self.r.delete(f"i:{clave}")
 
     def read(self, orig: str, dest: str):
         p = self.r.pipeline(transaction=False)

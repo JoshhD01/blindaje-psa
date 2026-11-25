@@ -18,6 +18,8 @@ import numpy as np
 from blindaje import config
 from blindaje.datos import load_transacciones, operaciones_api
 
+CORRIDA = time.strftime("%H%M%S")    # ids únicos por corrida: un id repetido devuelve la decisión guardada
+
 
 def main(tps: int, segundos: int, url: str, hilos: int):
     tx = load_transacciones()
@@ -31,7 +33,7 @@ def main(tps: int, segundos: int, url: str, hilos: int):
     start = time.perf_counter() + 0.5
 
     def worker(w: int):
-        c = httpx.Client(base_url=url, timeout=5)
+        c = httpx.Client(base_url=url, timeout=5, headers=config.cabeceras_servicio())
         local, f_local, late = [], 0, 0
         for i in range(w, total, hilos):          # el envío i está programado en start + i/tps
             due = start + i / tps
@@ -41,7 +43,7 @@ def main(tps: int, segundos: int, url: str, hilos: int):
             elif wait < -0.05:
                 late += 1
             t = dict(pool[i % len(pool)])
-            t["id_transaccion"] = f"A{i:09d}"
+            t["id_transaccion"] = f"A{CORRIDA}-{i:09d}"
             t0 = time.perf_counter()
             try:
                 ok = c.post("/v1/score", json=t).status_code == 200

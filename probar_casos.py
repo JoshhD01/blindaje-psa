@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from blindaje import config
 from blindaje.decision import ORDEN
 
 FECHA = "2026-09-02"            # el estado precargado llega hasta el 1 de septiembre
@@ -200,6 +201,22 @@ def pruebas_contrato(api: httpx.Client) -> list[tuple[str, bool, str]]:
         r.append((nombre, code == 422, f"HTTP {code}"))
     e = api.post("/v1/eventos", json=evento("C01190", "09:01:00", "inicio_sesion", "D3506037")).json()
     r.append(("POST /v1/eventos (uno)", e.get("aplicados") == 1, str(e)))
+
+    # D2-10: credencial de servicio, idempotencia y fechas futuras
+    bueno = txn("C01190", "09:02:00", "recarga_celular", 1000, 50_000, "OPE04", "operador", "D3506037")
+    for nombre, cab in [("sin credencial → 401", {config.CABECERA_API_KEY: ""}),
+                        ("credencial equivocada → 401", {config.CABECERA_API_KEY: "no-es-la-clave"})]:
+        code = api.post("/v1/score", json=bueno, headers=cab).status_code
+        r.append((nombre, code == 401, f"HTTP {code}"))
+    primera, otra = api.post("/v1/score", json=bueno).json(), api.post("/v1/score", json=bueno).json()
+    r.append(("misma operación dos veces → la decisión guardada",
+              primera.get("repetida") is False and otra.get("repetida") is True and otra["decision"] == primera["decision"],
+              f"repetida={otra.get('repetida')}"))
+    code = api.post("/v1/score", json={**bueno, "monto_cop": 2000}).status_code
+    r.append(("mismo id con otro contenido → 409", code == 409, f"HTTP {code}"))
+    futura = {**bueno, "id_transaccion": bueno["id_transaccion"] + "-F", "fecha_hora": "2099-01-01 10:00:00"}
+    code = api.post("/v1/score", json=futura).status_code
+    r.append(("fecha futura → 422 (no borra el historial)", code == 422, f"HTTP {code}"))
     m = api.get("/metrics").text
     r.append(("GET /metrics", "blindaje_decision_seconds" in m and "blindaje_decisiones_total" in m,
               "expone latencia y decisiones"))
@@ -320,7 +337,7 @@ def main() -> int:
     ap.add_argument("--sin-recargar", action="store_true", help="no reinicia el estado antes ni después")
     a = ap.parse_args()
 
-    api = httpx.Client(base_url=a.api, timeout=5)
+    api = httpx.Client(base_url=a.api, timeout=5, headers=config.cabeceras_servicio())
     try:
         api.get("/v1/salud").raise_for_status()
     except httpx.HTTPError as ex:

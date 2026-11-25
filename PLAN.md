@@ -121,6 +121,9 @@ python -m blindaje.warm_state                 # estado hasta 2026-09-01 → data
 $env:BLINDAJE_MODO_PRUEBAS="1"                # solo para repetir corridas del sandbox (habilita /v1/estado/recargar)
 uvicorn blindaje.api:app --host 127.0.0.1 --port 8000
 ```
+Antes, una vez: `BLINDAJE_API_KEY` en `.env` (`python -c "import secrets; print(secrets.token_urlsafe(32))"`). Es la
+credencial del orquestador en `X-API-Key`; el puente, `probar_casos.py`, la carga y `requests.http` la leen de ahí.
+Sin ella `/v1/score`, `/v1/eventos` y `/v1/lista` responden 503.
 - Docs: http://127.0.0.1:8000/docs · Ejemplos: `requests.http` (extensión REST Client).
 - Respuesta: `decision`, `nivel_modelo` (lo que decidía el modelo solo), `puntaje`, `razones` (hasta 3, en español), `reglas_activadas`, `mensaje_cliente`, `version_modelo`, `version_reglas`, `reglas_ok` y `latencia_ms`.
 - Cada decisión queda en la bitácora (`data/blindaje.db`) con `nivel_modelo`, variables, contribuciones SHAP y versiones, escrita en segundo plano. Una bitácora anterior se migra sola al arrancar.
@@ -163,7 +166,8 @@ Para la simulación: `python -m blindaje.train` una vez (escribe `models/simulac
 $env:BLINDAJE_DEMO="1"; uvicorn blindaje.api:app --host 127.0.0.1 --port 8000   # sin la bandera /v1/demo/* responde 404
 ```
 En http://127.0.0.1:8000/app/cliente (enlace «Simulador del cliente» en la franja del analista): la app de Yuma Pay dentro de
-un celular y, al lado, el panel de la demo. Cada envío es un `POST /v1/score` real con id `SIM-*`; lo retenido o rechazado
+un celular y, al lado, el panel de la demo. Cada envío pasa por `POST /v1/demo/calificar` (la misma calificación que
+`/v1/score`; el navegador no guarda la credencial) con id `SIM-*`; lo retenido o rechazado
 entra a la cola del analista con la marca «Simulador» (a diferencia de `DEMO-*` y `PRUEBA-*`, que se ocultan).
 - **Cliente:** clientes sintéticos del reto con su historia hasta el 1 sep (saldo, celular habitual, destinos frecuentes);
   sin departamento, edad ni tipo de cliente. Mulas confirmadas excluidas.
@@ -285,6 +289,10 @@ Antes de empezar, en el equipo de la demo: `python -m blindaje.train` (~20 s, de
 | Síntoma | Solución |
 |---|---|
 | Cada llamada tarda ~2 s | Usar `127.0.0.1` en vez de `localhost` (Windows intenta IPv6 primero). |
+| `/v1/score` → 503 «Falta configurar BLINDAJE_API_KEY» | Poner la clave en `.env` y reiniciar la API (falla cerrada, D2-10). |
+| `/v1/score` → 401 | El cliente no manda `X-API-Key` o no coincide con la de la API. |
+| `/v1/score` → 409 | El mismo `id_transaccion` llegó con otro contenido. Un reintento idéntico devuelve la decisión guardada (`repetida: true`). |
+| `/v1/score` → 422 «adelante del reloj del servidor» | La fecha va en el futuro; revisar el reloj del orquestador (`BLINDAJE_MAX_ADELANTO_S`). |
 | `FileNotFoundError: models/metadata.json` | Falta `python -m blindaje.train`. |
 | Lista: «N destinos del registro no bloquean envíos» | Se recargó el estado (puente o `POST /v1/estado/recargar`). Botón «Volver a aplicar el registro» en `/app/admin/lista`. |
 | Administración: «Sin simulación: falta models/simulacion_agosto.pkl» | `python -m blindaje.train` (el archivo solo sale de ahí). La simulación lo toma sin reiniciar; reiniciar la API igual, para que cargue el modelo reentrenado. |

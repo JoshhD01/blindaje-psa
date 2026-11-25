@@ -3,6 +3,7 @@ import json
 import sqlite3
 
 import pytest
+from conftest import SERVICIO
 from fastapi.testclient import TestClient
 from test_api_analistas import CONTRIB, FILAS, REPORTE, VARIABLES
 
@@ -80,7 +81,7 @@ def entorno(tmp_path, monkeypatch):
 
 @pytest.fixture
 def cliente(entorno):
-    with TestClient(api.app, headers={"X-Admin": "ana"}) as c:
+    with TestClient(api.app, headers={"X-Admin": "ana", **SERVICIO}) as c:
         yield c
 
 

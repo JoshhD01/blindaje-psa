@@ -80,7 +80,7 @@ def main(argv=None):
         producer = make_producer()
 
     sb = httpx.Client(base_url=args.sandbox, timeout=10)
-    api = httpx.Client(base_url=args.api, timeout=10)
+    api = httpx.Client(base_url=args.api, timeout=10, headers=config.cabeceras_servicio())
     if not args.no_reiniciar:
         sb.post("/v1/reiniciar").raise_for_status()
         r = api.post("/v1/estado/recargar")

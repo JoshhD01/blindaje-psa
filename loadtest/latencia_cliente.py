@@ -17,11 +17,13 @@ import httpx
 from blindaje import config
 from blindaje.datos import load_transacciones, operaciones_api
 
+CORRIDA = time.strftime("%H%M%S")    # ids únicos por corrida: un id repetido devuelve la decisión guardada
+
 
 def medir(nombre: str, enviar, pool: list[dict], n: int) -> str:
     lat = []
     for i in range(n):
-        t = dict(pool[i % len(pool)], id_transaccion=f"LAT{i:06d}")
+        t = dict(pool[i % len(pool)], id_transaccion=f"LAT{CORRIDA}-{i:06d}")
         t0 = time.perf_counter()
         assert enviar(t) == 200
         lat.append(1000 * (time.perf_counter() - t0))
@@ -32,7 +34,7 @@ def medir(nombre: str, enviar, pool: list[dict], n: int) -> str:
 def main(url: str, n: int) -> None:
     tx = load_transacciones()
     pool = operaciones_api(tx[tx["fecha_hora"] >= "2026-09-01"].head(500))
-    with httpx.Client(base_url=url) as c:
+    with httpx.Client(base_url=url, headers=config.cabeceras_servicio()) as c:
         print(medir("httpx", lambda t: c.post("/v1/score", json=t).status_code, pool, n))
     try:
         import requests
@@ -48,7 +50,7 @@ def main(url: str, n: int) -> None:
         g = HTTPClient(u.host, port=u.port, concurrency=1)
 
         def g_post(t):
-            r = g.post("/v1/score", body=json.dumps(t), headers={"Content-Type": "application/json"})
+            r = g.post("/v1/score", body=json.dumps(t), headers={"Content-Type": "application/json", **config.cabeceras_servicio()})
             r.read()
             return r.status_code
 

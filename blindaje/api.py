@@ -3,19 +3,24 @@
     uvicorn blindaje.api:app --port 8000
 
 POST /v1/score     transacción (esquema Transaccion del sandbox) → decisión con puntaje y razones
+                   /v1/score, /v1/eventos, /v1/lista y /v1/estado/recargar piden X-API-Key (BLINDAJE_API_KEY);
+                   cada id_transaccion / id_evento se aplica una sola vez (D2-10)
 POST /v1/eventos   eventos de sesión y dispositivo (uno o lista) → actualizan el estado vivo
 POST /v1/lista     agrega un destino a la lista restrictiva (fraude confirmado por analista)
 POST /v1/estado/recargar  vuelve al snapshot de warm_state (solo con BLINDAJE_MODO_PRUEBAS=1; si no, 404)
 GET  /v1/salud     estado del servicio y adaptadores
-/v1/demo/*         simulador del cliente (solo con BLINDAJE_DEMO=1; si no, 404) · blindaje/api_demo.py
+/v1/demo/*         simulador del cliente (solo con BLINDAJE_DEMO=1; si no, 404) · blindaje/api_demo.py;
+                   POST /v1/demo/calificar califica SIM-* sin credencial (el navegador no puede guardarla)
 GET  /metrics      métricas de Prometheus
 """
 from __future__ import annotations
 
+import hmac
+import time
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.responses import FileResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel, Field
@@ -27,8 +32,9 @@ from blindaje.api_analistas import router as router_analistas
 from blindaje.api_demo import precargar as precargar_demo
 from blindaje.api_demo import router as router_demo
 from blindaje.audit import AuditLog
+from blindaje.cola import PREFIJO_SIMULADOR
 from blindaje.configuracion import Configurador
-from blindaje.engine import BlindajeEngine
+from blindaje.engine import BlindajeEngine, FechaFutura, OperacionRepetida
 from blindaje.features import TIPOS_DESTINO, TIPOS_OPERACION
 from blindaje.lista import ListaRestrictiva, listable
 from blindaje.rules import RESPALDO
@@ -39,6 +45,7 @@ DEC = Counter("blindaje_decisiones_total", "Decisiones por tipo", ["decision"])
 RULE_FAIL = Counter("blindaje_reglas_fallidas_total", "Decisiones tomadas sin reglas duras (ni OPA ni el respaldo)")
 RULE_BACKUP = Counter("blindaje_reglas_respaldo_total", "Decisiones con las reglas en Python porque OPA no respondió")
 EVENTS = Counter("blindaje_eventos_total", "Eventos de sesión aplicados al estado")
+REPEATED = Counter("blindaje_repetidas_total", "Operaciones y eventos que ya habían llegado (no se aplican otra vez)")
 
 
 class Transaccion(BaseModel):
@@ -84,6 +91,7 @@ class Decision(BaseModel):
     version_reglas: str
     reglas_ok: bool
     latencia_ms: float
+    repetida: bool = False      # la misma operación ya había llegado: es la decisión guardada (D2-10)
 
 
 class Lista(BaseModel):
@@ -124,12 +132,38 @@ app = FastAPI(title="BLINDAJE PSA · API de decisión", version="1.0.0", lifespa
                           "el bloqueo definitivo lo decide un analista.")
 
 
-@app.post("/v1/score", response_model=Decision)
-async def score(t: Transaccion):
+# ───────────── credencial de servicio (D2-10) ─────────────
+
+def verificar_servicio(clave: str | None) -> None:
+    """Solo el orquestador escribe el estado vivo. Sin BLINDAJE_API_KEY la API no acepta nada (falla cerrada)."""
+    if not config.API_KEY:
+        raise HTTPException(503, "Falta configurar BLINDAJE_API_KEY: sin credencial de servicio la API no acepta "
+                                 "operaciones ni eventos")
+    if not clave or not hmac.compare_digest(clave.encode(), config.API_KEY.encode()):
+        raise HTTPException(401, f"Credencial de servicio inválida (cabecera {config.CABECERA_API_KEY})")
+
+
+def servicio(clave: str | None = Header(default=None, alias=config.CABECERA_API_KEY)) -> None:
+    verificar_servicio(clave)
+
+
+Servicio = Depends(servicio)
+
+
+def _calificar(t: Transaccion) -> dict:
     # Trabajo de CPU de ~5 ms: se ejecuta en el event loop, en serie. Con hilos, el GIL y el cambio de
     # contexto multiplicaban la latencia bajo carga. Para escalar se agregan procesos (ver deudas.md).
-    with LAT.time():
+    t0 = time.perf_counter()
+    try:
         out = engine.score(t.model_dump())
+    except FechaFutura as e:
+        raise HTTPException(422, str(e)) from None
+    except OperacionRepetida as e:
+        raise HTTPException(409, str(e)) from None
+    if out["repetida"]:                     # ya contada: ni latencia ni decisión otra vez
+        REPEATED.inc()
+        return out
+    LAT.observe(time.perf_counter() - t0)
     DEC.labels(out["decision"]).inc()
     if not out["reglas_ok"]:
         RULE_FAIL.inc()
@@ -138,16 +172,39 @@ async def score(t: Transaccion):
     return out
 
 
-@app.post("/v1/eventos")
+@app.post("/v1/score", response_model=Decision, dependencies=[Servicio])
+async def score(t: Transaccion):
+    return _calificar(t)
+
+
+@app.post("/v1/demo/calificar", response_model=Decision, include_in_schema=config.DEMO)
+async def calificar_demo(t: Transaccion):
+    """El simulador del cliente corre en el navegador, donde no cabe la credencial de servicio. Esta ruta solo existe
+    con BLINDAJE_DEMO=1, solo acepta ids SIM-* y llama a la misma calificación que /v1/score: no es un atajo."""
+    if not config.DEMO:
+        raise HTTPException(status_code=404, detail="Not Found")
+    if not t.id_transaccion.startswith(PREFIJO_SIMULADOR):
+        raise HTTPException(422, f"El simulador solo califica operaciones {PREFIJO_SIMULADOR}*")
+    return _calificar(t)
+
+
+@app.post("/v1/eventos", dependencies=[Servicio])
 async def eventos(evs: Evento | list[Evento]):
-    lst = evs if isinstance(evs, list) else [evs]
-    for e in lst:
-        engine.event(e.model_dump())
-    EVENTS.inc(len(lst))
-    return {"aplicados": len(lst)}
+    lst = [e.model_dump() for e in (evs if isinstance(evs, list) else [evs])]
+    aplicados = 0
+    try:
+        for e in lst:
+            aplicados += engine.event(e)
+    except FechaFutura as e:
+        raise HTTPException(422, str(e)) from None
+    except OperacionRepetida as e:
+        raise HTTPException(409, str(e)) from None
+    EVENTS.inc(aplicados)
+    REPEATED.inc(len(lst) - aplicados)
+    return {"aplicados": aplicados, "repetidos": len(lst) - aplicados}
 
 
-@app.post("/v1/lista")
+@app.post("/v1/lista", dependencies=[Servicio])
 async def lista(item: Lista):
     # Solo cuentas y comercios (datos.LISTABLE_RE), con o sin bitácora: un cajero o un corresponsal en la lista
     # bloquearía a todos sus clientes. Antes un destino no listable entraba directo al estado y sin registro.
@@ -163,11 +220,12 @@ async def lista(item: Lista):
 
 
 @app.post("/v1/estado/recargar", include_in_schema=config.MODO_PRUEBAS)
-def recargar():
+def recargar(clave: str | None = Header(default=None, alias=config.CABECERA_API_KEY)):
     """Solo para pruebas con el sandbox: vuelve al estado cargado por warm_state."""
     if not config.MODO_PRUEBAS:
         # Igual que una ruta inexistente: fuera del modo pruebas el endpoint no existe.
         raise HTTPException(status_code=404, detail="Not Found")
+    verificar_servicio(clave)
     ok = engine.reload_snapshot()
     return {"recargado": ok, "nota": None if ok else "no existe el snapshot: corre python -m blindaje.warm_state"}
 
@@ -175,7 +233,8 @@ def recargar():
 @app.get("/v1/salud")
 def salud():
     return {"estado": "ok", "version_modelo": engine.scorer.version, "estado_vivo": engine.store.backend,
-            "reglas": engine.rules.version, "bitacora_descartadas": engine.audit.dropped if engine.audit else 0}
+            "reglas": engine.rules.version, "bitacora_descartadas": engine.audit.dropped if engine.audit else 0,
+            "credencial_servicio": bool(config.API_KEY)}
 
 
 @app.get("/metrics")

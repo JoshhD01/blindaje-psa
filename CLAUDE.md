@@ -34,7 +34,7 @@ python -m pytest -m "not integracion" --cov=blindaje --cov=console
 
 python -m blindaje.train                       # ~20 s → models/ (modelo, umbrales, report.json); determinista
 python -m blindaje.warm_state                  # estado hasta 2026-09-01 → data/state_snapshot.pkl (y Valkey si BLINDAJE_STATE=valkey)
-$env:BLINDAJE_MODO_PRUEBAS="1"; uvicorn blindaje.api:app --host 127.0.0.1 --port 8000
+$env:BLINDAJE_MODO_PRUEBAS="1"; uvicorn blindaje.api:app --host 127.0.0.1 --port 8000   # BLINDAJE_API_KEY en .env (si no, 503)
 $env:BLINDAJE_DEMO="1"                         # + simulador del cliente en /app/cliente (/v1/demo/*; si no, 404)
 python Caso_de_estudio_Yuma_Pay\04_Sandbox_API\mock_api.py   # sandbox :8080
 python -m blindaje.bridge --mostrar [--limite 500]           # evaluación oficial sep–oct (~20 min)
@@ -84,7 +84,14 @@ Invariantes que cruzan archivos:
   `report.json["precision_reglas_validacion"]`).
 - **Estado vivo:** `MemoryStore` (por defecto, snapshot pickle) o `ValkeyStore` (`BLINDAJE_STATE=valkey`, escrituras
   atómicas con WATCH/MULTI y reintentos con jitter). Ambos implementan `read`, `update_txn`, `update_event`,
-  `add_lista`, `reload`. La memoria es por proceso: varios workers exigen Valkey.
+  `add_lista`, `reload`, y `reservar`/`recordar`/`liberar` (idempotencia). La memoria es por proceso: varios workers
+  exigen Valkey.
+- **Entrada del estado (D2-10):** `/v1/score`, `/v1/eventos`, `/v1/lista` y `/v1/estado/recargar` piden `X-API-Key`
+  (`BLINDAJE_API_KEY`; sin ella 503, falla cerrada; los clientes propios usan `config.cabeceras_servicio()`).
+  `engine.score` aplica cada `id_transaccion` una vez (huella del contenido: repetida → decisión guardada con
+  `repetida=true`, sin estado ni bitácora; otro contenido → 409) y cada `id_evento` no vacío una vez. Una fecha más
+  adelante que el reloj del servidor (`BLINDAJE_MAX_ADELANTO_S`: 5 min, 7 días con la demo) es 422: al recortar
+  ventanas borraría historial. Recargar el snapshot olvida lo visto. Las pruebas de carga usan ids únicos por corrida.
 - **Bitácora:** `AuditLog` encola y escribe en lotes en un hilo (SQLite por defecto, Postgres con
   `BLINDAJE_AUDIT=postgres`); las contribuciones SHAP de las aprobadas se calculan ahí en lote. Columnas nuevas van en
   `audit.COLUMNS`, `SQLITE_SCHEMA`, `infra/postgres/init.sql` y `MIGRACIONES` (migración idempotente al arrancar).
@@ -113,7 +120,8 @@ Invariantes que cruzan archivos:
   solo salen por `/v1/admin/config`: el expediente y el hábeas data muestran versiones.
 - **Simulador del cliente** (`/app/cliente`, fuera de `Marco`; `blindaje/api_demo.py` → `/v1/demo/*` solo con
   `BLINDAJE_DEMO=1`): la app de Yuma Pay en un celular (`web/src/components/cliente/`, lógica pura en
-  `web/src/lib/simulador.ts`). La operación va a `POST /v1/score` con id `SIM-*`, que **sí** entra a la cola (marca
+  `web/src/lib/simulador.ts`). La operación va a `POST /v1/demo/calificar` (misma calificación que `/v1/score`, sin credencial porque corre
+  en el navegador; solo ids `SIM-*`), que **sí** entra a la cola (marca
   `simulador` en `api_analistas`; `DEMO-*`/`PRUEBA-*` siguen ocultos). Perfiles y escenarios en `blindaje/simulador.py`
   (datos < `VALID_END`, sin variables prohibidas, umbrales vivos de `engine.rules.cfg` sin mostrarlos). Los antecedentes
   (`hace_s` relativo al envío) se siembran con `store.update_event/update_txn` sin bitácora. El reloj de la demo solo

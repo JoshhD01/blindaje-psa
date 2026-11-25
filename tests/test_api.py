@@ -3,7 +3,7 @@ import time
 
 import numpy as np
 import pytest
-from conftest import needs_model
+from conftest import CLAVE, SERVICIO, needs_model
 from fastapi.testclient import TestClient
 
 from blindaje import api, config
@@ -33,10 +33,11 @@ class MotorFalso:
         return {"id_transaccion": txn["id_transaccion"], "decision": decision, "puntaje": 0.5,
                 "nivel_modelo": decision, "razones": ["prueba"], "reglas_activadas": [],
                 "mensaje_cliente": "m", "version_modelo": "falso-1", "version_reglas": "python:prueba",
-                "reglas_ok": decision == "aprobar", "latencia_ms": 1.0}
+                "reglas_ok": decision == "aprobar", "latencia_ms": 1.0, "repetida": False}
 
     def event(self, ev):
         self.eventos.append(ev)
+        return True
 
     def lista(self, destino):
         self.lista_destinos.append(destino)
@@ -50,7 +51,7 @@ class MotorFalso:
 def falso(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "SQLITE_PATH", tmp_path / "api.db")
     monkeypatch.setattr(api, "BlindajeEngine", MotorFalso)
-    with TestClient(api.app) as c:
+    with TestClient(api.app, headers=SERVICIO) as c:
         yield c
 
 
@@ -83,8 +84,8 @@ def test_falta_campo_obligatorio(falso):
 def test_eventos_uno_o_lista(falso):
     ev = {"fecha_hora": "2026-09-01 10:00:00", "id_cliente": "C1", "tipo_evento": "inicio_sesion",
           "resultado": "fallido"}
-    assert falso.post("/v1/eventos", json=ev).json() == {"aplicados": 1}
-    assert falso.post("/v1/eventos", json=[ev, ev]).json() == {"aplicados": 2}
+    assert falso.post("/v1/eventos", json=ev).json() == {"aplicados": 1, "repetidos": 0}
+    assert falso.post("/v1/eventos", json=[ev, ev]).json() == {"aplicados": 2, "repetidos": 0}
     assert falso.post("/v1/eventos", json=dict(ev, tipo_evento="otro")).status_code == 422
 
 
@@ -97,7 +98,7 @@ def test_lista_y_salud(falso):
         assert r.status_code == 422 and "no entra" in r.json()["detail"]
     s = falso.get("/v1/salud").json()
     assert s == {"estado": "ok", "version_modelo": "falso-1", "estado_vivo": "memory",
-                 "reglas": "python:prueba", "bitacora_descartadas": 0}
+                 "reglas": "python:prueba", "bitacora_descartadas": 0, "credencial_servicio": True}
 
 
 def test_recargar_no_existe_fuera_del_modo_pruebas(falso, monkeypatch):
@@ -114,13 +115,74 @@ def test_recargar_en_modo_pruebas(falso, monkeypatch):
     assert api.engine.recargas == 1
 
 
+# ───────────── D2-10: credencial de servicio ─────────────
+
+PROTEGIDOS = [("/v1/score", OPERACION), ("/v1/eventos", {"fecha_hora": "2026-09-01 10:00:00", "id_cliente": "C1",
+              "tipo_evento": "inicio_sesion", "resultado": "fallido"}), ("/v1/lista", {"destino": "EXT9"})]
+
+
+@pytest.mark.parametrize("ruta,cuerpo", PROTEGIDOS)
+def test_sin_credencial_no_escribe_el_estado(falso, ruta, cuerpo):
+    for cab in ({config.CABECERA_API_KEY: ""}, {config.CABECERA_API_KEY: "otra-clave"}):
+        r = falso.post(ruta, json=cuerpo, headers=cab)
+        assert r.status_code == 401 and config.CABECERA_API_KEY in r.json()["detail"]
+    assert api.engine.eventos == [] and api.engine.lista_destinos == []
+
+
+@pytest.mark.parametrize("ruta,cuerpo", PROTEGIDOS)
+def test_sin_clave_configurada_falla_cerrada(falso, monkeypatch, ruta, cuerpo):
+    monkeypatch.setattr(config, "API_KEY", "")
+    r = falso.post(ruta, json=cuerpo)
+    assert r.status_code == 503 and "BLINDAJE_API_KEY" in r.json()["detail"]
+    assert falso.get("/v1/salud").json()["credencial_servicio"] is False
+
+
+def test_recargar_pide_credencial(falso, monkeypatch):
+    monkeypatch.setattr(config, "MODO_PRUEBAS", True)
+    assert falso.post("/v1/estado/recargar", headers={config.CABECERA_API_KEY: "x"}).status_code == 401
+    assert api.engine.recargas == 0
+
+
+def test_lo_publico_sigue_abierto(falso):
+    sin = TestClient(api.app)
+    assert sin.get("/v1/salud").status_code == 200 and sin.get("/metrics").status_code == 200
+    assert CLAVE not in sin.get("/v1/salud").text
+
+
+def test_simulador_califica_sin_credencial_solo_en_demo(falso, monkeypatch):
+    sin = TestClient(api.app)
+    sim = dict(OPERACION, id_transaccion="SIM-1764000000-1")
+    monkeypatch.setattr(config, "DEMO", False)
+    assert sin.post("/v1/demo/calificar", json=sim).status_code == 404
+    monkeypatch.setattr(config, "DEMO", True)
+    assert sin.post("/v1/demo/calificar", json=sim).json()["decision"] == "aprobar"
+    # Solo operaciones del simulador: no sirve para meter operaciones reales sin credencial
+    assert sin.post("/v1/demo/calificar", json=OPERACION).status_code == 422
+
+
+def test_errores_del_motor_como_codigos_http(falso, monkeypatch):
+    from blindaje.engine import FechaFutura, OperacionRepetida
+
+    def falla(err):
+        def f(_):
+            raise err("detalle")
+        return f
+    monkeypatch.setattr(api.engine, "score", falla(OperacionRepetida))
+    assert falso.post("/v1/score", json=OPERACION).status_code == 409
+    monkeypatch.setattr(api.engine, "score", falla(FechaFutura))
+    assert falso.post("/v1/score", json=OPERACION).status_code == 422
+    monkeypatch.setattr(api.engine, "event", falla(OperacionRepetida))
+    assert falso.post("/v1/eventos", json=PROTEGIDOS[1][1]).status_code == 409
+
+
 # ───────────── con el modelo real (local: necesita models/ y los datos del caso) ─────────────
 
 @pytest.fixture(scope="module")
 def real(tmp_path_factory):
     mp = pytest.MonkeyPatch()
     mp.setattr(config, "SQLITE_PATH", tmp_path_factory.mktemp("db") / "test.db")
-    with TestClient(api.app) as c:
+    mp.setattr(config, "API_KEY", CLAVE)
+    with TestClient(api.app, headers=SERVICIO) as c:
         yield c
     mp.undo()
 
@@ -137,7 +199,11 @@ def test_contrato_con_modelo_real(real, txns):
     assert d["nivel_modelo"] in {"aprobar", "desafiar", "retener"}
     assert 0 <= d["puntaje"] <= 1
     assert 1 <= len(d["razones"]) <= 3 and all(isinstance(s, str) for s in d["razones"])
-    assert d["mensaje_cliente"] and d["version_modelo"] and d["reglas_ok"] is True
+    assert d["mensaje_cliente"] and d["version_modelo"] and d["reglas_ok"] is True and d["repetida"] is False
+    # Un reintento del orquestador devuelve la misma decisión y no toca el estado otra vez
+    otra = real.post("/v1/score", json=txns[0]).json()
+    assert otra["repetida"] is True and {**otra, "repetida": False} == d
+    assert real.post("/v1/score", json={**txns[0], "monto_cop": txns[0]["monto_cop"] + 1}).status_code == 409
 
 
 @needs_model

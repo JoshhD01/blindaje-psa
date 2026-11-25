@@ -48,6 +48,22 @@ MODO_PRUEBAS = os.getenv("BLINDAJE_MODO_PRUEBAS", "0") == "1"
 # Simulador del cliente (/app/cliente y /v1/demo/*): perfiles de clientes y siembra de antecedentes en el estado.
 # Apagado por defecto: solo para demostraciones; sin la bandera las rutas responden 404.
 DEMO = os.getenv("BLINDAJE_DEMO", "0") == "1"
+# Credencial de servicio (D2-10): la manda el orquestador en X-API-Key a /v1/score, /v1/eventos, /v1/lista y
+# /v1/estado/recargar. Sin ella esos endpoints responden 503 (falla cerrada). Se genera con
+#   python -c "import secrets; print(secrets.token_urlsafe(32))"
+API_KEY = os.getenv("BLINDAJE_API_KEY", "")
+CABECERA_API_KEY = "X-API-Key"
+# Una operación o un evento con fecha más adelante que el reloj del servidor se rechaza: al recortar las ventanas,
+# una sola fecha futura borraría el historial del cliente o del destino. En la demo el reloj del simulador salta
+# hacia adelante (madrugada), por eso el margen es mayor.
+MAX_ADELANTO_S = float(os.getenv("BLINDAJE_MAX_ADELANTO_S", str(7 * 86_400 if DEMO else 300)))
+# Cuánto se recuerda cada id_transaccion / id_evento ya aplicado (idempotencia)
+IDEM_TTL_S = int(os.getenv("BLINDAJE_IDEM_TTL_S", str(8 * 86_400)))
+
+
+def cabeceras_servicio() -> dict[str, str]:
+    """Cabeceras con la credencial de servicio para los clientes propios (puente, pruebas, carga)."""
+    return {CABECERA_API_KEY: API_KEY} if API_KEY else {}
 # Administración: cada cuántos segundos cada proceso sincroniza la configuración activa, vence campañas y
 # entradas de la lista restrictiva (0 apaga el hilo; las pruebas llaman a la sincronización a mano).
 ADMIN_SYNC_S = float(os.getenv("BLINDAJE_ADMIN_SYNC_S", "5"))

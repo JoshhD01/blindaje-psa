@@ -126,6 +126,7 @@ services:
       BLINDAJE_AUDIT: ${BLINDAJE_AUDIT:-sqlite}
       BLINDAJE_MODO_PRUEBAS: ${BLINDAJE_MODO_PRUEBAS:-0}
       BLINDAJE_DEMO: ${BLINDAJE_DEMO:-0}
+      BLINDAJE_API_KEY: ${BLINDAJE_API_KEY:-}     # D2-10: sin ella /v1/score responde 503 (va en .env)
       BLINDAJE_SQLITE: /app/data/blindaje.db
       VALKEY_URL: redis://valkey:6379/0
       OPA_URL: http://opa:8181/v1/data/blindaje/decision
@@ -169,6 +170,8 @@ services:
     image: blindaje-psa:local
     command: ["locust", "-f", "loadtest/locustfile.py", "--host", "http://api:8000", "--headless", "--processes", "4",
               "-u", "150", "-r", "50", "-t", "60s", "--csv", "/app/data/locust_linux", "--only-summary"]
+    environment:
+      BLINDAJE_API_KEY: ${BLINDAJE_API_KEY:-}
     volumes:
       - ./Caso_de_estudio_Yuma_Pay:/app/Caso_de_estudio_Yuma_Pay:ro
       - ./data:/app/data                   # deja la evidencia en data/locust_linux_*.csv

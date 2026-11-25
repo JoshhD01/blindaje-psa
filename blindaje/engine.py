@@ -5,7 +5,10 @@ estricta → actualizar estado con el intento → bitácora en segundo plano.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import time
+from datetime import datetime
 from pathlib import Path
 
 from blindaje import config
@@ -19,6 +22,29 @@ from blindaje.rules import RuleEngine
 from blindaje.state import MemoryStore, make_store
 
 SNAPSHOT = config.ROOT / "data" / "state_snapshot.pkl"
+FORMATO = "%Y-%m-%d %H:%M:%S"
+
+
+class OperacionRepetida(ValueError):
+    """El id ya llegó con otro contenido, o se está calificando ahora mismo (409)."""
+
+
+class FechaFutura(ValueError):
+    """La fecha va más adelante que el reloj del servidor (422)."""
+
+
+def huella_de(registro: dict) -> str:
+    return hashlib.sha256(json.dumps(registro, sort_keys=True, default=str).encode()).hexdigest()[:32]
+
+
+def revisar_fecha(ts: int) -> None:
+    """Las ventanas del estado se recortan con la fecha de lo que llega: una sola fecha futura borraría el historial
+    del cliente y del destino (p. ej., los remitentes de 7 días de una mula). Misma convención que epoch_of: la hora
+    local del servidor tratada como UTC."""
+    ahora = epoch(datetime.now().strftime(FORMATO))
+    if ts > ahora + config.MAX_ADELANTO_S:
+        raise FechaFutura(f"La fecha va {round((ts - ahora) / 3600, 1)} h adelante del reloj del servidor "
+                          f"(máximo {round(config.MAX_ADELANTO_S / 60)} min)")
 
 
 class BlindajeEngine:
@@ -36,8 +62,32 @@ class BlindajeEngine:
             audit.contrib_fn = self.scorer.contribs
 
     def score(self, txn: dict) -> dict:
-        t0 = time.perf_counter()
+        """Califica una operación una sola vez (D2-10).
+
+        La misma operación otra vez (mismo id y mismo contenido) devuelve la decisión guardada con repetida=True,
+        sin tocar el estado ni la bitácora: un reintento del orquestador no duplica el historial. El mismo id con
+        otro contenido es OperacionRepetida. Una fecha más adelante que el reloj del servidor es FechaFutura.
+        """
         ts = epoch(txn["fecha_hora"])
+        revisar_fecha(ts)
+        clave, huella = f"t:{txn['id_transaccion']}", huella_de(txn)
+        previa = self.store.reservar(clave, huella)
+        if previa is not None:
+            if previa["h"] != huella:
+                raise OperacionRepetida(f"La operación {txn['id_transaccion']} ya llegó con otro contenido")
+            if previa["r"] is None:
+                raise OperacionRepetida(f"La operación {txn['id_transaccion']} se está calificando")
+            return {**previa["r"], "repetida": True}
+        try:
+            out = self._calificar(txn, ts)
+        except Exception:
+            self.store.liberar(clave)       # que un reintento pueda calificarla
+            raise
+        self.store.recordar(clave, huella, out)
+        return {**out, "repetida": False}
+
+    def _calificar(self, txn: dict, ts: int) -> dict:
+        t0 = time.perf_counter()
         cst, dst, en_lista = self.store.read(txn["id_cliente"], str(txn["id_destino"]))
         x = compute(txn, ts, cst, dst, en_lista, self.apertura)
         raw, puntaje, xa = self.scorer.score_fast(x)
@@ -78,8 +128,26 @@ class BlindajeEngine:
         self.store.reload(Path(snapshot))
         return True
 
-    def event(self, ev: dict) -> None:
-        self.store.update_event(ev, epoch(ev["fecha_hora"]))
+    def event(self, ev: dict) -> bool:
+        """Aplica un evento de sesión. Con id_evento, una sola vez: devuelve False si ya estaba aplicado."""
+        ts = epoch(ev["fecha_hora"])
+        revisar_fecha(ts)
+        if not ev.get("id_evento"):
+            self.store.update_event(ev, ts)
+            return True
+        clave, huella = f"e:{ev['id_evento']}", huella_de(ev)
+        previo = self.store.reservar(clave, huella)
+        if previo is not None:
+            if previo["h"] != huella:
+                raise OperacionRepetida(f"El evento {ev['id_evento']} ya llegó con otro contenido")
+            return False
+        try:
+            self.store.update_event(ev, ts)
+        except Exception:
+            self.store.liberar(clave)
+            raise
+        self.store.recordar(clave, huella, True)
+        return True
 
     def lista(self, destino: str) -> None:
         self.store.add_lista(destino)

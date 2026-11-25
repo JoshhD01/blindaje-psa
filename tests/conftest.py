@@ -5,6 +5,15 @@ import pytest
 from blindaje import config
 from blindaje.datos import epoch_of, load_all
 
+CLAVE = "clave-de-prueba"           # BLINDAJE_API_KEY de las pruebas (D2-10)
+SERVICIO = {config.CABECERA_API_KEY: CLAVE}
+
+
+@pytest.fixture(autouse=True)
+def credencial_de_servicio(monkeypatch):
+    """Toda prueba corre con una credencial de servicio configurada; la que pruebe la falla cerrada la quita."""
+    monkeypatch.setattr(config, "API_KEY", CLAVE)
+
 
 def data_ready() -> bool:
     """Los datos del caso están bajo NDA: no viajan al repo ni al CI. Sin ellos se saltan esas pruebas."""

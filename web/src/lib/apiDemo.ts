@@ -1,5 +1,6 @@
 // Cliente del simulador del cliente (/app/cliente). /v1/demo/* solo existe con BLINDAJE_DEMO=1 (si no, 404).
-// La operación del cliente va a POST /v1/score, como cualquier canal: el simulador no tiene atajos para decidir.
+// La operación del cliente va a POST /v1/demo/calificar, que llama a la misma calificación que /v1/score (el
+// navegador no puede guardar la credencial de servicio): el simulador no tiene atajos para decidir.
 import { pedir, type Decision } from "./api";
 
 export type TipoOperacionApp = "transferencia_inmediata" | "pago_qr" | "pago_servicios" | "recarga_celular" | "compra_tarjeta_virtual";
@@ -125,5 +126,5 @@ export const demo = {
   sembrar: (id_cliente: string, ahora: string, antecedentes: Antecedente[]) =>
     pedir<{ sembrados: number; antecedentes: Sembrado[] }>("/v1/demo/sembrar", json({ id_cliente, ahora, antecedentes })),
   reiniciar: () => pedir<{ recargado: boolean; nota: string | null }>("/v1/demo/reiniciar", json({})),
-  calificar: (t: Transaccion) => pedir<Respuesta>("/v1/score", json(t)),
+  calificar: (t: Transaccion) => pedir<Respuesta>("/v1/demo/calificar", json(t)),
 };
