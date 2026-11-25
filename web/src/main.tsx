@@ -6,7 +6,7 @@ import "./app.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Outlet, Route, Routes } from "react-router-dom";
 import { RequiereAdmin } from "./components/Admin";
 import { Marco } from "./components/Marco";
 import { ProveedorPreferencias } from "./lib/preferencias";
@@ -15,6 +15,7 @@ import { Casos } from "./pages/Casos";
 import { Guia } from "./pages/Guia";
 import { Inicio } from "./pages/Inicio";
 import { Revisados } from "./pages/Revisados";
+import { Simulador } from "./pages/cliente/Simulador";
 import { Cuentas } from "./pages/admin/Cuentas";
 import { Cumplimiento } from "./pages/admin/Cumplimiento";
 import { Equipo } from "./pages/admin/Equipo";
@@ -33,8 +34,10 @@ createRoot(document.getElementById("raiz")!).render(
     <QueryClientProvider client={consultas}>
       <ProveedorPreferencias>
         <BrowserRouter basename="/app">
-          <Marco>
-            <Routes>
+          <Routes>
+            {/* El simulador del cliente lleva su propio marco: la app de Yuma Pay dentro de un celular */}
+            <Route path="/cliente" element={<Simulador />} />
+            <Route element={<Marco><Outlet /></Marco>}>
               <Route path="/" element={<Inicio />} />
               <Route path="/casos" element={<Casos />} />
               <Route path="/casos/:id" element={<Caso />} />
@@ -52,8 +55,8 @@ createRoot(document.getElementById("raiz")!).render(
               <Route path="/admin/cuentas" element={<RequiereAdmin><Cuentas /></RequiereAdmin>} />
               <Route path="/admin/*" element={<RequiereAdmin><ResumenAdmin /></RequiereAdmin>} />
               <Route path="*" element={<Inicio />} />
-            </Routes>
-          </Marco>
+            </Route>
+          </Routes>
         </BrowserRouter>
       </ProveedorPreferencias>
     </QueryClientProvider>

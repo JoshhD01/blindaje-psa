@@ -53,7 +53,8 @@
       "cwd": "${workspaceFolder}",
       "env": {
         "PYTHONIOENCODING": "utf-8",
-        "BLINDAJE_MODO_PRUEBAS": "1"
+        "BLINDAJE_MODO_PRUEBAS": "1",
+        "BLINDAJE_DEMO": "1"
       },
       "justMyCode": true,
       "console": "integratedTerminal",

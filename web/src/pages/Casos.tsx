@@ -188,6 +188,7 @@ export function Casos() {
                       {k.id_transaccion}
                     </Link>
                     <span className="linea2">
+                      {k.simulador ? "Simulador, " : ""}
                       {fechaHora(k.fecha_hora)}
                       {k.asignado_a ? `, asignado a ${k.asignado_a}` : ""}
                     </span>

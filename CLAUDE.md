@@ -35,6 +35,7 @@ python -m pytest -m "not integracion" --cov=blindaje --cov=console
 python -m blindaje.train                       # ~20 s → models/ (modelo, umbrales, report.json); determinista
 python -m blindaje.warm_state                  # estado hasta 2026-09-01 → data/state_snapshot.pkl (y Valkey si BLINDAJE_STATE=valkey)
 $env:BLINDAJE_MODO_PRUEBAS="1"; uvicorn blindaje.api:app --host 127.0.0.1 --port 8000
+$env:BLINDAJE_DEMO="1"                         # + simulador del cliente en /app/cliente (/v1/demo/*; si no, 404)
 python Caso_de_estudio_Yuma_Pay\04_Sandbox_API\mock_api.py   # sandbox :8080
 python -m blindaje.bridge --mostrar [--limite 500]           # evaluación oficial sep–oct (~20 min)
 cd web; npm ci; npm run build                  # web de analistas → http://127.0.0.1:8000/app (npm run dev: :5173 con proxy a /v1)
@@ -106,6 +107,13 @@ Invariantes que cruzan archivos:
   Rego). Lista restrictiva con registro en `blindaje/lista.py`; quitar pide doble aprobación. Bloqueos: el
   administrador los devuelve y los resuelve un analista distinto (`POST /v1/analista/casos/{id}/bloqueo`). Los umbrales
   solo salen por `/v1/admin/config`: el expediente y el hábeas data muestran versiones.
+- **Simulador del cliente** (`/app/cliente`, fuera de `Marco`; `blindaje/api_demo.py` → `/v1/demo/*` solo con
+  `BLINDAJE_DEMO=1`): la app de Yuma Pay en un celular (`web/src/components/cliente/`, lógica pura en
+  `web/src/lib/simulador.ts`). La operación va a `POST /v1/score` con id `SIM-*`, que **sí** entra a la cola (marca
+  `simulador` en `api_analistas`; `DEMO-*`/`PRUEBA-*` siguen ocultos). Perfiles y escenarios en `blindaje/simulador.py`
+  (datos < `VALID_END`, sin variables prohibidas, umbrales vivos de `engine.rules.cfg` sin mostrarlos). Los antecedentes
+  (`hace_s` relativo al envío) se siembran con `store.update_event/update_txn` sin bitácora. El reloj de la demo solo
+  avanza (el estado no admite operaciones del pasado). Pruebas: `tests/test_api_demo.py`, `web/src/lib/simulador.test.ts`.
 - **Origen de una detención** (`cola.origen`): «reglas» solo si el modelo la dejaba pasar (aprobar/desafiar); si el modelo
   ya la retenía y una regla la subió a rechazar, es «modelo y reglas».
 - **Lista restrictiva desde la interfaz:** solo entran destinos que cumplen `datos.LISTABLE_RE` (cuentas y comercios);

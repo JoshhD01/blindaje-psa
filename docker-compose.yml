@@ -125,6 +125,7 @@ services:
       BLINDAJE_RULES: ${BLINDAJE_RULES:-python}
       BLINDAJE_AUDIT: ${BLINDAJE_AUDIT:-sqlite}
       BLINDAJE_MODO_PRUEBAS: ${BLINDAJE_MODO_PRUEBAS:-0}
+      BLINDAJE_DEMO: ${BLINDAJE_DEMO:-0}
       BLINDAJE_SQLITE: /app/data/blindaje.db
       VALKEY_URL: redis://valkey:6379/0
       OPA_URL: http://opa:8181/v1/data/blindaje/decision

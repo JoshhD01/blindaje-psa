@@ -40,6 +40,7 @@ export function Revisados() {
                       {r.id_transaccion}
                     </Link>
                     <span className="linea2">
+                      {r.simulador ? "Simulador, " : ""}
                       {r.operacion}, {fechaHora(r.fecha_hora)}
                     </span>
                   </div>

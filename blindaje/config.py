@@ -45,6 +45,9 @@ API_URL = os.getenv("BLINDAJE_API_URL", "http://127.0.0.1:8000")
 # Modo pruebas: habilita POST /v1/estado/recargar (repetir corridas contra el sandbox). Apagado por defecto:
 # en un piloto o en producción reiniciar el estado vivo desde la red no debe ser posible.
 MODO_PRUEBAS = os.getenv("BLINDAJE_MODO_PRUEBAS", "0") == "1"
+# Simulador del cliente (/app/cliente y /v1/demo/*): perfiles de clientes y siembra de antecedentes en el estado.
+# Apagado por defecto: solo para demostraciones; sin la bandera las rutas responden 404.
+DEMO = os.getenv("BLINDAJE_DEMO", "0") == "1"
 # Administración: cada cuántos segundos cada proceso sincroniza la configuración activa, vence campañas y
 # entradas de la lista restrictiva (0 apaga el hilo; las pruebas llaman a la sincronización a mano).
 ADMIN_SYNC_S = float(os.getenv("BLINDAJE_ADMIN_SYNC_S", "5"))

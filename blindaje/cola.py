@@ -17,6 +17,9 @@ import pandas as pd
 from blindaje.decision import ORDEN
 
 PREFIJOS_PRUEBA = ("PRUEBA-", "DEMO-")      # probar_casos.py y ejemplos: no se mezclan con la cola real
+# Operaciones del simulador del cliente (/app/cliente): SÍ entran a la cola (la demo recorre el caso de punta a
+# punta) pero llevan la marca "Simulador" en la web.
+PREFIJO_SIMULADOR = "SIM-"
 SIN_EVIDENCIA = 0.5                         # regla sin disparos en validación (mismo valor que el suavizado)
 
 OPERACIONES = {"transferencia_inmediata": "Transferencia inmediata", "pago_qr": "Pago QR",
@@ -46,6 +49,10 @@ def cop(v) -> str:
 
 
 # ───────────── origen y prioridad ─────────────
+
+def es_simulador(id_transaccion: str) -> bool:
+    return str(id_transaccion).startswith(PREFIJO_SIMULADOR)
+
 
 def _sin_dato(v) -> bool:
     return v is None or (isinstance(v, float) and math.isnan(v))

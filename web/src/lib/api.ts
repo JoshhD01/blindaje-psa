@@ -20,6 +20,8 @@ export interface CasoResumen {
   razones: string[];
   reglas: string[];
   asignado_a?: string | null;
+  /** La hizo el simulador del cliente (/app/cliente, id SIM-*) */
+  simulador?: boolean;
 }
 
 export type PeriodoId = "hoy" | "semana" | "mes" | "todo";
@@ -158,6 +160,7 @@ export interface CasoDetalle {
   latencia_ms: number;
   asignado_a: string | null;
   devoluciones: BloqueoDevuelto[];
+  simulador?: boolean;
 }
 
 export interface Revisado {
@@ -173,6 +176,7 @@ export interface Revisado {
   operacion: string;
   monto_cop: number;
   decision: Decision;
+  simulador?: boolean;
 }
 
 export interface Glosario {

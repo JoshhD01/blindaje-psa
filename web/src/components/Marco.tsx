@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { usePreferencias } from "../lib/preferencias";
 
-function Escudo() {
+export function Escudo() {
   return (
     <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden>
       <path d="M16 2 4 6.5v8.2c0 7.3 5.1 12.9 12 15.3 6.9-2.4 12-8 12-15.3V6.5Z" fill="var(--color-ink)" />
@@ -81,7 +81,7 @@ export function Marco({ children }: { children: ReactNode }) {
     const t = busqueda.trim();
     if (!t) return;
     // Un id de operación abre el caso; cualquier otra cosa filtra la cola (cliente, destino, parte del id)
-    if (/^(T|PRUEBA-|DEMO-)\S+$/i.test(t) && t.length >= 8) navegar(`/casos/${t.toUpperCase()}`);
+    if (/^(T|PRUEBA-|DEMO-|SIM-)\S+$/i.test(t) && t.length >= 8) navegar(`/casos/${t.toUpperCase()}`);
     else navegar(`/casos?texto=${encodeURIComponent(t)}`);
     setMenu(false);
   };
@@ -138,6 +138,7 @@ export function Marco({ children }: { children: ReactNode }) {
               Incluir operaciones de prueba
             </label>
             <Identidad key={modoAdmin ? "admin" : "analista"} modoAdmin={modoAdmin} />
+            {!modoAdmin && <Link to="/cliente" className="enlace-modo">Simulador del cliente</Link>}
             {modoAdmin ? (
               <Link to="/" className="enlace-modo">Volver a análisis</Link>
             ) : (

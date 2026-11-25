@@ -7,6 +7,7 @@ POST /v1/eventos   eventos de sesión y dispositivo (uno o lista) → actualizan
 POST /v1/lista     agrega un destino a la lista restrictiva (fraude confirmado por analista)
 POST /v1/estado/recargar  vuelve al snapshot de warm_state (solo con BLINDAJE_MODO_PRUEBAS=1; si no, 404)
 GET  /v1/salud     estado del servicio y adaptadores
+/v1/demo/*         simulador del cliente (solo con BLINDAJE_DEMO=1; si no, 404) · blindaje/api_demo.py
 GET  /metrics      métricas de Prometheus
 """
 from __future__ import annotations
@@ -23,6 +24,8 @@ from blindaje import config
 from blindaje.administracion import Administracion
 from blindaje.api_admin import router as router_admin
 from blindaje.api_analistas import router as router_analistas
+from blindaje.api_demo import precargar as precargar_demo
+from blindaje.api_demo import router as router_demo
 from blindaje.audit import AuditLog
 from blindaje.configuracion import Configurador
 from blindaje.engine import BlindajeEngine
@@ -105,6 +108,8 @@ async def lifespan(_app: FastAPI):
     conf.iniciar(config.ADMIN_SYNC_S)
     _app.state.configurador = conf
     _app.state.lista = lista_
+    if config.DEMO:
+        precargar_demo()
     print(f"BLINDAJE PSA listo · modelo {engine.scorer.version} · estado {engine.store.backend} · "
           f"reglas {engine.rules.version}")
     yield
@@ -169,9 +174,10 @@ def metrics():
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
-# ───────────── Interfaz de analistas y del administrador (web/) ─────────────
+# ───────────── Interfaz de analistas, del administrador y simulador del cliente (web/) ─────────────
 app.include_router(router_analistas)
 app.include_router(router_admin)
+app.include_router(router_demo)
 
 WEB = config.ROOT / "web" / "dist"
 

@@ -157,6 +157,24 @@ En http://127.0.0.1:8000/app/admin (enlace «Administración» en la franja), mi
 
 Para la simulación: `python -m blindaje.train` una vez (escribe `models/simulacion_agosto.pkl`).
 
+### Paso I — Simulador del cliente (Producto/UX)
+```powershell
+$env:BLINDAJE_DEMO="1"; uvicorn blindaje.api:app --host 127.0.0.1 --port 8000   # sin la bandera /v1/demo/* responde 404
+```
+En http://127.0.0.1:8000/app/cliente (enlace «Simulador del cliente» en la franja del analista): la app de Yuma Pay dentro de
+un celular y, al lado, el panel de la demo. Cada envío es un `POST /v1/score` real con id `SIM-*`; lo retenido o rechazado
+entra a la cola del analista con la marca «Simulador» (a diferencia de `DEMO-*` y `PRUEBA-*`, que se ocultan).
+- **Cliente:** clientes sintéticos del reto con su historia hasta el 1 sep (saldo, celular habitual, destinos frecuentes);
+  sin departamento, edad ni tipo de cliente. Mulas confirmadas excluidas.
+- **Convencional:** el cliente opera y el panel prende señales de la sesión (SIM 48 h, dispositivo nuevo, clave 24 h, IP en
+  otro departamento, madrugada). Cada señal siembra el evento que la explica.
+- **Sospechosa:** un patrón (SIM swap, clave y destino nuevo, dispositivo y destino nuevos, intentos fallidos, red mula,
+  destino reportado, monto atípico o «Sorpréndeme») genera una operación al azar con un cliente nuevo, usa los umbrales
+  vivos (respeta reglas apagadas por la administración, sin mostrarlos) y siembra sus antecedentes directo en el estado,
+  sin bitácora. El panel muestra lo esperado frente a lo que decidió el escudo.
+- **Desafiar:** el celular pide la huella (simulada); «No fui yo» cancela. El cliente nunca ve razones ni puntaje.
+- **Reiniciar demo:** vuelve el estado al snapshot del 1 sep y borra los movimientos del celular; la bitácora se conserva.
+
 ---
 
 ## 4. Infraestructura opcional (Docker)
@@ -240,8 +258,8 @@ Medido por el **sandbox oficial** (`models/sandbox_metrics.json`, 41.575 operaci
 ## 7. Guion de la demo (5 minutos)
 
 1. **El problema (30 s):** hoy el fraude se detecta hasta 15 minutos después y el dinero sale en segundos. En sep–oct el motor actual tiene 91,7 % de falsos positivos y alerta el 56,5 % del fraude.
-2. **Una operación normal (30 s):** `requests.http` → `aprobar` en milisegundos, sin fricción.
-3. **Una toma de cuenta (1 min):** `bridge --mostrar --limite 500` → RETENER con razones como "secuencia típica de toma de cuenta" o "la cuenta destino recibió de N remitentes".
+2. **Una operación normal (30 s):** `/app/cliente` → pagar un servicio frecuente desde el celular → «Listo, enviado» en milisegundos, sin fricción (o `requests.http`).
+3. **Una toma de cuenta (1 min):** en el simulador, «Sospechosa» → SIM swap → Enviar: el celular dice «Detuvimos tu operación» y el panel muestra RETENER con la regla y las razones; «Ver en la cola del analista» lleva al caso (o `bridge --mostrar --limite 500`).
 4. **El analista (1 min):** http://127.0.0.1:8000/app → «Revisar el más urgente» → por qué se detuvo (reglas y SHAP con valores) → fraude confirmado → el destino entra a la lista restrictiva y aparece el siguiente caso.
 5. **Escala (1 min):** Grafana durante Locust: 150 TPS y p99 < 300 ms.
 6. **La administración (1 min, opcional):** `/app/admin/reglas` → bajar «Retener desde» → simular en agosto (más fraude detenido, más alertas) → proponer como ana → aprobar como luis → `/v1/salud` muestra la versión nueva.

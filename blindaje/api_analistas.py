@@ -31,7 +31,17 @@ from blindaje.bitacora import (
     SinDevolucion,
     razones_frecuentes,
 )
-from blindaje.cola import DECISIONES, MODALIDADES, OPERACIONES, ORIGENES, filtrar, precision_reglas, preparar, riesgo
+from blindaje.cola import (
+    DECISIONES,
+    MODALIDADES,
+    OPERACIONES,
+    ORIGENES,
+    es_simulador,
+    filtrar,
+    precision_reglas,
+    preparar,
+    riesgo,
+)
 from blindaje.cola import origen as origen_de
 from blindaje.datos import LISTABLE_RE
 from blindaje.rules import RULE_ACCION, RULE_TEXT
@@ -113,7 +123,8 @@ def _resumen_caso(r: dict) -> dict:
             "nivel_modelo": r["nivel_modelo"] if isinstance(r["nivel_modelo"], str) else None,
             "puntaje": round(float(r["puntaje"]), 4), "riesgo": round(float(r["riesgo"]), 4),
             "prioridad": round(float(r["prioridad"])), "origen": r["origen"], "razones": r["razones_l"],
-            "reglas": r["reglas_l"], "asignado_a": r.get("asignado_a") if isinstance(r.get("asignado_a"), str) else None}
+            "reglas": r["reglas_l"], "asignado_a": r.get("asignado_a") if isinstance(r.get("asignado_a"), str) else None,
+            "simulador": es_simulador(r["id_transaccion"])}
 
 
 # ───────────── endpoints ─────────────
@@ -228,6 +239,7 @@ def caso(id_transaccion: str, bit: BitacoraDep):
                       for k, v in variables.items()],
         "revisiones": bit.etiquetas_de(d["id_transaccion"]),
         "revisable": d["decision"] in ("retener", "rechazar"),
+        "simulador": es_simulador(d["id_transaccion"]),
         "asignado_a": bit.asignaciones().get(d["id_transaccion"]),
         "devoluciones": bit.devoluciones(False, d["id_transaccion"]),
     }
@@ -301,6 +313,7 @@ def revisados(bit: BitacoraDep, incluir_pruebas: bool = False,
     filas = bit.revisados(incluir_pruebas, limite)
     for f in filas:
         f["operacion"] = OPERACIONES.get(f["tipo_operacion"], f["tipo_operacion"])
+        f["simulador"] = es_simulador(f["id_transaccion"])
     return {"total": len(filas), "revisados": filas}
 
 

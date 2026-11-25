@@ -361,6 +361,11 @@ export function Caso() {
               Operación {id.toUpperCase()}
             </span>
             {c && <PillDecision d={c.decision} />}
+            {c?.simulador && (
+              <span className="pill neutral" title="La hizo el simulador del cliente (/app/cliente), no un cliente real">
+                Simulador
+              </span>
+            )}
           </h1>
           <p className="sub">
             {c ? (
