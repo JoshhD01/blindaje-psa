@@ -28,6 +28,8 @@ from blindaje.features import TIPOS_DESTINO, TIPOS_OPERACION
 from blindaje.rules import RULE_TEXT
 
 CAMPANA_MAX_H = 24
+# Cuánto puede multiplicar una campaña las alertas a los analistas o los desafíos, medido en agosto
+CAMPANA_MAX_X = float(os.getenv("BLINDAJE_CAMPANA_MAX_X", "2"))
 SISTEMA = "sistema"
 
 # Parámetros numéricos de las reglas: qué regla afectan y en qué sentido el cambio endurece el control.
@@ -144,6 +146,31 @@ def cambios(actual: dict, nueva: dict) -> list[dict]:
 def es_mas_estricta(actual: dict, nueva: dict) -> bool:
     cs = cambios(actual, nueva)
     return bool(cs) and all(c["endurece"] for c in cs)
+
+
+def tope_campana(actual: dict, nueva: dict) -> None:
+    """Endurecer sin tope también hace daño: con «retener» en 0, una campaña de un solo administrador detendría a
+    todos los clientes durante 24 h. Se mide en agosto y se rechaza si multiplica las alertas a los analistas o los
+    desafíos por más de CAMPANA_MAX_X. Sin simulación no hay campaña (falla cerrada); queda el camino normal: una
+    propuesta que aprueba otro administrador."""
+    from blindaje import simulacion  # aquí: simulacion carga pandas y el archivo de agosto
+
+    try:
+        antes = simulacion.simular(actual["config"], actual.get("version"))
+        despues = simulacion.simular(nueva)
+    except simulacion.SimulacionNoDisponible:
+        raise ConfigInvalida("Sin la simulación de agosto (models/simulacion_agosto.pkl, la escribe "
+                             "python -m blindaje.train) no se puede medir la campaña: propón el cambio para que lo "
+                             "apruebe otro administrador") from None
+    for nombre, medir in (("las alertas a los analistas", lambda m: m["alertas_a_analista"]),
+                          ("los desafíos a clientes", lambda m: m["decisiones"]["desafiar"])):
+        a, d = medir(antes), medir(despues)
+        if d > CAMPANA_MAX_X * max(a, 1):
+            miles = lambda n: f"{n:,}".replace(",", ".")  # noqa: E731
+            raise ConfigInvalida(
+                f"La campaña multiplica {nombre} por {d / max(a, 1):.1f} en agosto ({miles(a)} → {miles(d)}); "
+                f"el tope es {CAMPANA_MAX_X:g} veces. Si de verdad hace falta, propón el cambio para que lo apruebe "
+                "otro administrador")
 
 
 # ───────────── aplicar: motor, OPA y archivos ─────────────
@@ -291,6 +318,7 @@ class Configurador:
         c = validar(c)
         if not es_mas_estricta(actual["config"], c):
             raise ConfigInvalida("El modo campaña solo puede endurecer el control: cada cambio debe ser más estricto")
+        tope_campana(actual, c)
         id_ = self.registrar("campana", c, quien, base_id=actual["id"], motivo=motivo,
                              vence_en=time.time() + horas * 3600)
         return self.activar(id_, quien, "iniciar_campana")

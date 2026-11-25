@@ -106,7 +106,8 @@ Invariantes que cruzan archivos:
   campañas y entradas de la lista. Un modelo nuevo registra su base desde los archivos. Cambios: propuesta → simulación
   en agosto (`blindaje/simulacion.py`, `models/simulacion_agosto.pkl` que escribe `train.py`; nunca sep–oct) →
   aprobación de otro administrador (`solicitudes`, 409 si la base cambió). Modo campaña: un administrador, solo
-  endurece (`configuracion.es_mas_estricta`), ≤ 24 h, vuelve solo. Una regla se apaga con `reglas_inactivas` (Python y
+  endurece (`configuracion.es_mas_estricta`), ≤ 24 h, vuelve solo, y no puede multiplicar las alertas ni los desafíos
+  de agosto por más de `BLINDAJE_CAMPANA_MAX_X` (2; `configuracion.tope_campana`, falla cerrada sin simulación). Una regla se apaga con `reglas_inactivas` (Python y
   Rego). Lista restrictiva con registro en `blindaje/lista.py`; quitar pide doble aprobación. Bloqueos: el
   administrador los devuelve y los resuelve un analista distinto (`POST /v1/analista/casos/{id}/bloqueo`). Los umbrales
   solo salen por `/v1/admin/config`: el expediente y el hábeas data muestran versiones.

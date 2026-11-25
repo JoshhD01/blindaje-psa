@@ -230,7 +230,32 @@ def test_propuestas_invalidas(cliente):
 
 # ───────────── modo campaña ─────────────
 
-def test_campana_solo_endurece_y_vuelve_sola(cliente):
+def test_campana_sin_simulacion_no_se_activa(cliente):
+    """Falla cerrada: sin medir en agosto, un solo administrador no endurece; queda proponer y que apruebe otro."""
+    r = cliente.post("/v1/admin/campana", json={"propuesta": propuesta(cliente, retener=0.4), "horas": 1,
+                                               "motivo": "oleada de smishing en la noche"})
+    assert r.status_code == 422 and "simulación de agosto" in r.json()["detail"]
+    assert api.app.state.engine.scorer.thresholds["retener"] == 0.5
+
+
+def test_campana_que_dispara_las_alertas_se_rechaza(entorno, cliente, monkeypatch):
+    simulacion_sintetica(entorno / "models")
+    # «retener» bajado hasta «desafiar»: endurece, pero en agosto pasa de 10 a 26 alertas a los analistas
+    r = cliente.post("/v1/admin/campana", json={"propuesta": propuesta(cliente, retener=0.1), "horas": 1,
+                                               "motivo": "oleada de smishing en la noche"})
+    assert r.status_code == 422 and "alertas a los analistas" in r.json()["detail"] and "10 → 26" in r.json()["detail"]
+    # «desafiar» casi en 0: de 16 a 28 legítimas desafiadas; con un tope de 1,5 veces no pasa
+    from blindaje import configuracion
+    monkeypatch.setattr(configuracion, "CAMPANA_MAX_X", 1.5)
+    r = cliente.post("/v1/admin/campana", json={"propuesta": propuesta(cliente, desafiar=0.001), "horas": 1,
+                                               "motivo": "oleada de smishing en la noche"})
+    assert r.status_code == 422 and "desafíos" in r.json()["detail"]
+    assert api.app.state.engine.scorer.thresholds["retener"] == 0.5
+    assert cliente.get("/v1/admin/resumen").json()["campana"] is None
+
+
+def test_campana_solo_endurece_y_vuelve_sola(entorno, cliente):
+    simulacion_sintetica(entorno / "models")
     relaja = cliente.post("/v1/admin/campana", json={"propuesta": propuesta(cliente, retener=0.4, fallidos_1h_min=9),
                                                     "horas": 2, "motivo": "oleada de smishing"})
     assert relaja.status_code == 422 and "endurecer" in relaja.json()["detail"]
@@ -266,7 +291,8 @@ def test_campana_solo_endurece_y_vuelve_sola(cliente):
     assert cliente.get("/v1/admin/resumen").json()["campanas_sin_revisar"] == []
 
 
-def test_terminar_campana_antes(cliente):
+def test_terminar_campana_antes(entorno, cliente):
+    simulacion_sintetica(entorno / "models")
     assert cliente.delete("/v1/admin/campana").status_code == 409
     cliente.post("/v1/admin/campana", json={"propuesta": propuesta(cliente, desafiar=0.05), "horas": 3,
                                            "motivo": "fin de semana de primas"})
