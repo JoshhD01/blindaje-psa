@@ -149,7 +149,7 @@ Web en React + Vite + Tailwind (tema Wayfind de Hallmark, Chivo Mono, claro y os
 En http://127.0.0.1:8000/app/admin (enlace «Administración» en la franja), mismo diseño, endpoints `/v1/admin/*`. El administrador gobierna el motor y supervisa; no revisa casos.
 - **Resumen:** lo que espera su aprobación, el modo campaña activo y las campañas por revisar, versiones del motor y últimos cambios.
 - **Reglas y umbrales:** umbrales del modelo, parámetros de cada regla, encender y apagar reglas; **simular en agosto** frente a la versión activa y proponer. Lo aprueba **otro** administrador. Si todo endurece, puede activarse como **modo campaña** (≤ 24 h, vuelve solo). Historial de versiones.
-- **Lista restrictiva:** quién agregó cada destino y por qué (caso, API, administración), vencimiento opcional; quitar pide doble aprobación.
+- **Lista restrictiva:** quién agregó cada destino y por qué (caso, API, administración), vencimiento opcional; quitar pide doble aprobación. Recargar el estado (`POST /v1/estado/recargar`, lo hace el puente) deja en el motor solo lo del snapshot, a propósito para medir sep–oct limpio; la pantalla lo avisa y «Volver a aplicar el registro» devuelve lo vigente.
 - **Equipo:** carga y espera por analista, pendientes por antigüedad y hora, asignación de casos («Solo asignados a mí» en la cola) y bloqueos de cuenta devueltos a revisión.
 - **Modelo y Operación:** puerta de calidad, sep–oct frente al motor actual, equidad por grupo; latencia, pico por segundo y adaptadores.
 - **Cumplimiento:** búsqueda en toda la bitácora, expediente imprimible (sin umbrales), hábeas data (reporte y registro; la supresión no borra) y auditoría.
@@ -283,6 +283,7 @@ Medido por el **sandbox oficial** (`models/sandbox_metrics.json`, 41.575 operaci
 |---|---|
 | Cada llamada tarda ~2 s | Usar `127.0.0.1` en vez de `localhost` (Windows intenta IPv6 primero). |
 | `FileNotFoundError: models/metadata.json` | Falta `python -m blindaje.train`. |
+| Lista: «N destinos del registro no bloquean envíos» | Se recargó el estado (puente o `POST /v1/estado/recargar`). Botón «Volver a aplicar el registro» en `/app/admin/lista`. |
 | Métricas del sandbox infladas o estado raro | El puente reinicia el sandbox y recarga el estado; si la API usa Valkey, repetir `warm_state`. |
 | `ports are not available ... 5432` | Hay un Postgres local; el compose usa 15432. |
 | `opa test` no encuentra `/policies` en Git Bash | `MSYS_NO_PATHCONV=1 docker compose run --rm opa test /policies -v` |

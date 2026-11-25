@@ -107,6 +107,33 @@ function Acciones({ retirar, setRetirar }: { retirar: string; setRetirar: (d: st
   );
 }
 
+/** Destinos con registro que el motor dejó de consultar: pasa al recargar el snapshot en modo pruebas (D2-04). */
+function SinAplicar({ destinos }: { destinos: string[] }) {
+  const cliente = useQueryClient();
+  const reaplicar = useMutation({
+    mutationFn: apiLista.reaplicar,
+    onSuccess: () => cliente.invalidateQueries({ queryKey: ["admin"] }),
+  });
+  if (!destinos.length) return null;
+  return (
+    <section className="banda-campana" aria-label="Registro sin aplicar">
+      <div>
+        <strong>
+          {contar(destinos.length, "destino")} del registro no {destinos.length === 1 ? "bloquea" : "bloquean"} envíos
+        </strong>
+        <p className="small">
+          El estado del motor se recargó desde el snapshot (modo pruebas) y quedó sin lo que se agregó después: {destinos.slice(0, 4).join(", ")}
+          {destinos.length > 4 ? ` y ${miles(destinos.length - 4)} más` : ""}. El registro los conserva; al aplicarlo vuelven a bloquear desde la próxima operación.
+        </p>
+        {reaplicar.error != null && <p className="error-linea">{mensaje(reaplicar.error)}</p>}
+      </div>
+      <button type="button" className="btn" disabled={reaplicar.isPending} onClick={() => reaplicar.mutate()}>
+        {reaplicar.isPending ? "Aplicando…" : "Volver a aplicar el registro"}
+      </button>
+    </section>
+  );
+}
+
 export function Lista() {
   const q = useQuery({ queryKey: ["admin", "lista"], queryFn: apiLista.ver });
   const [origen, setOrigen] = useState<EntradaLista["origen"] | "todos">("todos");
@@ -123,11 +150,12 @@ export function Lista() {
         titulo="Lista restrictiva"
         sub={
           q.data
-            ? `${contar(q.data.total, "destino")} bloquean envíos ahora. Entran con un fraude confirmado, por la API o aquí con un motivo; salen al vencer o con la aprobación de otro administrador.`
+            ? `${contar(q.data.en_estado, "destino")} ${q.data.en_estado === 1 ? "bloquea" : "bloquean"} envíos ahora. Entran con un fraude confirmado, por la API o aquí con un motivo; salen al vencer o con la aprobación de otro administrador.`
             : "Destinos reportados: entran con un fraude confirmado, por la API o aquí con un motivo."
         }
       />
       {q.isError && <ErrorBloque error={q.error} reintentar={() => q.refetch()} />}
+      {q.data && <SinAplicar destinos={q.data.sin_aplicar} />}
       <div className="fila-caso ancha">
         <div className="rejilla">
           <Panel titulo="En la lista" der={q.data ? `${miles(filas.length)} de ${miles(q.data.total)}` : undefined}>
@@ -164,6 +192,7 @@ export function Lista() {
                             <div className="dos-lineas">
                               <span className="id font-medium">{f.destino}</span>
                               {f.reportes > 1 && <span className="linea2">{miles(f.reportes)} reportes</span>}
+                              {!f.en_estado && <span className="linea2">Sin aplicar en el motor</span>}
                             </div>
                           </td>
                           <td>

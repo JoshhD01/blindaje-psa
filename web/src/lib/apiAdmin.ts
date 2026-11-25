@@ -189,7 +189,10 @@ export interface Retirado {
 }
 
 export const apiLista = {
-  ver: () => pedir<{ vigentes: EntradaLista[]; retirados: Retirado[]; total: number }>("/v1/admin/lista"),
+  ver: () =>
+    pedir<{ vigentes: EntradaLista[]; retirados: Retirado[]; total: number; en_estado: number; sin_aplicar: string[] }>("/v1/admin/lista"),
+  /** Tras recargar el snapshot (modo pruebas), vuelve a poner en el motor lo que el registro tiene vigente (D2-04). */
+  reaplicar: () => pedir<{ reaplicados: string[] }>("/v1/admin/lista/reaplicar", { method: "POST" }),
   agregar: (destino: string, motivo: string, vence_dias: number | null) =>
     pedir<{ id: number; destino: string }>("/v1/admin/lista", { method: "POST", body: JSON.stringify({ destino, motivo, vence_dias }) }),
   proponerQuitar: (destino: string, justificacion: string) =>

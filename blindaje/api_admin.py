@@ -321,7 +321,17 @@ def ver_lista(lst: ListaDep, adm: AdmDep, _quien: AdminDep):
     vigentes = lst.vigentes()
     for f in vigentes:
         f["retiro_pendiente"] = pendientes.get(f["destino"])
-    return {"vigentes": vigentes, "retirados": lst.retirados(), "total": len(vigentes)}
+    return {"vigentes": vigentes, "retirados": lst.retirados(), "total": len(vigentes),
+            "en_estado": sum(f["en_estado"] for f in vigentes), "sin_aplicar": lst.sin_aplicar()}
+
+
+@router.post("/lista/reaplicar")
+def reaplicar_lista(lst: ListaDep, adm: AdmDep, quien: AdminDep):
+    """Tras recargar el snapshot (modo pruebas), vuelve a aplicar al motor lo que el registro tiene vigente."""
+    destinos = lst.reaplicar()
+    if destinos:
+        adm.auditar(quien, "reaplicar_lista", f"{len(destinos)} destinos", {"destinos": destinos})
+    return {"reaplicados": destinos}
 
 
 @router.post("/lista")

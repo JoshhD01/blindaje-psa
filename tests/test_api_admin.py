@@ -333,6 +333,25 @@ def test_quitar_un_destino_del_historial(cliente):
     assert cliente.get("/v1/admin/lista").json()["retirados"][0]["origen"] == "historial"
 
 
+def test_recargar_el_estado_y_reaplicar_el_registro(cliente):
+    cliente.post("/v1/admin/lista", json={"destino": "EXT777", "motivo": "reportado por otra entidad"})
+    cliente.post("/v1/admin/lista", json={"destino": "COM999", "motivo": "bloqueo temporal por quincena", "vence_dias": 1})
+    from blindaje.administracion import Administracion
+    Administracion(SqliteSink(config.SQLITE_PATH))._cambiar("UPDATE lista_restrictiva SET vence_en = 1 WHERE destino = 'COM999'")
+    estado = api.app.state.engine.store
+    estado.lista = {"EXT-HISTORICO"}        # lo que deja POST /v1/estado/recargar: solo el snapshot
+    v = cliente.get("/v1/admin/lista").json()
+    assert v["sin_aplicar"] == ["EXT777"]    # el vencido no vuelve
+    assert v["en_estado"] == 1 and not destinos(cliente)["EXT777"]["en_estado"]
+    r = cliente.post("/v1/admin/lista/reaplicar")
+    assert r.status_code == 200 and r.json()["reaplicados"] == ["EXT777"]
+    assert "EXT777" in estado.lista and "COM999" not in estado.lista
+    assert cliente.get("/v1/admin/lista").json()["sin_aplicar"] == []
+    assert cliente.post("/v1/admin/lista/reaplicar").json()["reaplicados"] == []
+    auditados = cliente.get("/v1/admin/auditoria", params={"accion": "reaplicar_lista"}).json()["registros"]
+    assert len(auditados) == 1 and auditados[0]["detalle"] == {"destinos": ["EXT777"]} and auditados[0]["quien"] == "ana"
+
+
 def test_lista_vence_sola(cliente):
     cliente.post("/v1/admin/lista", json={"destino": "COM888", "motivo": "bloqueo temporal por quincena", "vence_dias": 1})
     from blindaje.administracion import Administracion

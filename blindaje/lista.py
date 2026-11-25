@@ -79,6 +79,23 @@ class ListaRestrictiva:
             f["en_estado"] = f["destino"] in en_estado
         return sorted(filas.values(), key=lambda f: -(f["creado_en"] or 0))
 
+    def sin_aplicar(self) -> list[str]:
+        """Destinos con registro vigente que el estado vivo no tiene.
+
+        Pasa al recargar el snapshot en modo pruebas (POST /v1/estado/recargar): el puente lo necesita para medir
+        sep–oct sin lo que la administración agregó, así que la recarga no los vuelve a aplicar por su cuenta (D2-04).
+        """
+        ahora = time.time()
+        return [f["destino"] for f in self.vigentes()
+                if f["entradas"] and not f["en_estado"] and (f["vence_en"] is None or f["vence_en"] > ahora)]
+
+    def reaplicar(self) -> list[str]:
+        """Vuelve a poner en el estado vivo lo que el registro tiene vigente. Solo agrega: no relaja el control."""
+        destinos = self.sin_aplicar()
+        for destino in destinos:
+            self.engine.lista(destino)
+        return destinos
+
     def retirados(self, limite: int = 50) -> list[dict]:
         df = self.adm.tabla("lista_restrictiva", "quitado_en IS NOT NULL", orden="quitado_en DESC")
         return [{k: (None if isinstance(v, float) and v != v else v) for k, v in r.items()}
