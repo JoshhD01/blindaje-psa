@@ -42,7 +42,7 @@ class BlindajeEngine:
         x = compute(txn, ts, cst, dst, en_lista, self.apertura)
         raw, puntaje, xa = self.scorer.score_fast(x)
         nivel = self.scorer.level(raw)
-        acciones, reglas_ok = self.rules.evaluate(txn, x)
+        acciones, reglas_ok, version_reglas = self.rules.evaluate(txn, x)
         decision, reglas = combine(nivel, acciones)
         contrib = None
         if decision == "aprobar":
@@ -57,7 +57,7 @@ class BlindajeEngine:
             "id_transaccion": txn["id_transaccion"], "decision": decision, "puntaje": round(puntaje, 4),
             "nivel_modelo": nivel, "razones": razones, "reglas_activadas": reglas,
             "mensaje_cliente": MENSAJE_CLIENTE[decision], "version_modelo": self.scorer.version,
-            "version_reglas": self.rules.version, "reglas_ok": reglas_ok, "latencia_ms": latencia,
+            "version_reglas": version_reglas, "reglas_ok": reglas_ok, "latencia_ms": latencia,
         }
         if self.audit is not None:
             self.audit.record({

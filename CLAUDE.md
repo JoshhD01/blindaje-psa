@@ -75,7 +75,9 @@ Invariantes que cruzan archivos:
   `{"txn", "f"}` → `{"acciones"}`). Una regla nueva va en ambos, en `USED_FEATURES`, en `RULE_TEXT`, en
   `config/opa-data.example.json` (+ `policies/data.json` local), en `tests/test_rules_decision.py` y en
   `policies/blindaje_test.rego`. La prueba de integración `test_python_y_opa_deciden_igual` compara ambas. Con
-  `BLINDAJE_RULES=opa`, si OPA no responde en 50 ms decide el modelo y la respuesta lleva `reglas_ok=false`.
+  `BLINDAJE_RULES=opa`, si OPA no responde en 50 ms las mismas reglas corren en Python con `rules.cfg` (versión
+  `python-respaldo:…` en la decisión, métrica `blindaje_reglas_respaldo_total`); `reglas_ok=false` solo si tampoco el
+  respaldo evaluó.
 - **Dos escalas de puntaje:** los umbrales (`models/thresholds.json`) se aplican a la probabilidad **cruda**; el
   `puntaje` que se muestra es **calibrado** (isotónica). Una retenida puede mostrar 3 %. La cola de analistas ordena por
   `max(puntaje, precisión de las reglas activadas) × monto` (`blindaje/cola.py`; precisiones en

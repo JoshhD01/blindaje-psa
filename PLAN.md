@@ -291,7 +291,8 @@ Antes de empezar, en el equipo de la demo: `python -m blindaje.train` (~20 s, de
 | Métricas del sandbox infladas o estado raro | El puente reinicia el sandbox y recarga el estado; si la API usa Valkey, repetir `warm_state`. |
 | `ports are not available ... 5432` | Hay un Postgres local; el compose usa 15432. |
 | `opa test` no encuentra `/policies` en Git Bash | `MSYS_NO_PATHCONV=1 docker compose run --rm opa test /policies -v` |
-| `rules_ok=false` / `reglas_ok=false` | OPA apagado con `BLINDAJE_RULES=opa`, o falta `policies/data.json`. |
+| Decisiones con reglas `python-respaldo:…` | OPA apagado o lento con `BLINDAJE_RULES=opa`: las reglas corrieron en Python (métrica `blindaje_reglas_respaldo_total`). Levantar OPA. |
+| `reglas_ok=false` | Ni OPA ni el respaldo en Python evaluaron las reglas; revisar `policies/data.json` y el registro de la API. |
 | `POST /v1/estado/recargar` → 404, o el puente dice "La API no está en modo pruebas" | Levantar la API con `BLINDAJE_MODO_PRUEBAS=1`. |
 | Redis Insight sin la base de Valkey | `docker compose up redisinsight-init` la registra. |
 | Consola vacía | La API debe haber decidido algo (correr el puente) y usar la misma bitácora. |

@@ -153,16 +153,29 @@ def test_python_y_opa_deciden_igual():
 
 # ───────────── Motor de reglas con OPA: degradación ─────────────
 
-def test_si_opa_no_responde_decide_el_modelo_y_lo_informa(monkeypatch):
-    """Garantía de disponibilidad: sin OPA no hay acciones de reglas y la respuesta lleva reglas_ok=false."""
+def test_si_opa_no_responde_las_reglas_corren_en_python(monkeypatch):
+    """Saturar o apagar OPA no apaga las reglas duras: corren en Python con la misma configuración y la decisión
+    queda con la versión «python-respaldo:…»."""
     from blindaje import config
-    from blindaje.rules import RuleEngine
+    from blindaje.rules import RESPALDO, RuleEngine
 
     monkeypatch.setattr(config, "OPA_URL", "http://127.0.0.1:9/v1/data/blindaje/decision")
     motor = RuleEngine(backend="opa")
     assert motor.version.startswith("opa:")
-    acciones, ok = motor.evaluate(txn(dispositivo_nuevo=1, destino_nuevo=1, monto_cop=10**7), x())
-    assert acciones == [] and ok is False
+    t, fx = txn(dispositivo_nuevo=1, destino_nuevo=1, monto_cop=10**7), x()
+    acciones, ok, version = motor.evaluate(t, fx)
+    assert ok is True and version.startswith(f"{RESPALDO}:")
+    assert ids(acciones) == ids(evaluate_rules(t, fx, motor.cfg)) and acciones
+
+
+def test_si_tampoco_el_respaldo_evalua_decide_el_modelo(monkeypatch):
+    from blindaje import config, rules
+    from blindaje.rules import RuleEngine
+
+    monkeypatch.setattr(config, "OPA_URL", "http://127.0.0.1:9/v1/data/blindaje/decision")
+    motor = RuleEngine(backend="opa")
+    monkeypatch.setattr(rules, "evaluate_rules", lambda *a: 1 / 0)
+    assert motor.evaluate(txn(), x()) == ([], False, motor.version)
 
 
 @pytest.mark.integracion
@@ -178,5 +191,5 @@ def test_motor_opa_igual_al_de_python():
         pytest.skip("OPA no responde en 127.0.0.1:8181")
     motor = RuleEngine(backend="opa")
     t, fx = txn(cambio_sim_48h=1, dispositivo_nuevo=1, destino_nuevo=1, monto_cop=10**7), x(fallidos_1h=5)
-    acciones, ok = motor.evaluate(t, fx)
-    assert ok is True and ids(acciones) == ids(evaluate_rules(t, fx, CFG))
+    acciones, ok, version = motor.evaluate(t, fx)
+    assert ok is True and version == motor.version and ids(acciones) == ids(evaluate_rules(t, fx, CFG))

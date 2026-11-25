@@ -5,7 +5,7 @@ Contrato idéntico a policies/blindaje.rego (paquete `blindaje`, regla `decision
     salida:  {"acciones": [{"id": ..., "accion": "rechazar|retener|desafiar"}], "version": ...}
 
 Por defecto se evalúan en Python (sin red). Con BLINDAJE_RULES=opa se consulta OPA y, si no responde
-en 50 ms, se sigue solo con el modelo y la respuesta lleva reglas_ok=false.
+en 50 ms, las mismas reglas corren en Python (versión «python-respaldo:…»): saturar OPA no apaga las reglas duras.
 Los umbrales viven en policies/data.json (confidencial); si no existe se usa el ejemplo ficticio.
 """
 from __future__ import annotations
@@ -81,6 +81,9 @@ def evaluate_rules(txn: dict, x, cfg: dict) -> list[dict]:
     return [a for a in acciones if a["id"] not in inactivas] if inactivas else acciones
 
 
+RESPALDO = "python-respaldo"
+
+
 class RuleEngine:
     def __init__(self, backend: str | None = None):
         self.backend = backend or config.RULES_BACKEND
@@ -88,13 +91,22 @@ class RuleEngine:
         self.version = f"{self.backend}:{self.cfg.get('version', 'sin-version')}"
         self.client = httpx.Client(timeout=config.OPA_TIMEOUT_S) if self.backend == "opa" else None
 
-    def evaluate(self, txn: dict, x) -> tuple[list[dict], bool]:
-        """Devuelve (acciones, reglas_ok)."""
+    def evaluate(self, txn: dict, x) -> tuple[list[dict], bool, str]:
+        """Devuelve (acciones, reglas_ok, versión que decidió).
+
+        Si OPA no responde a tiempo, las mismas reglas corren en Python con la misma configuración (self.cfg sigue a
+        la versión activa: configuracion.aplicar_en_motor). Así, saturar OPA no apaga las reglas duras; la decisión
+        queda con la versión «python-respaldo:…». reglas_ok=false solo si tampoco el respaldo pudo evaluar.
+        """
         if self.backend != "opa":
-            return evaluate_rules(txn, x, self.cfg), True
+            return evaluate_rules(txn, x, self.cfg), True, self.version
         try:
             r = self.client.post(config.OPA_URL, json={"input": rule_input(txn, x)})
             r.raise_for_status()
-            return list(r.json().get("result", {}).get("acciones", [])), True
+            return list(r.json().get("result", {}).get("acciones", [])), True, self.version
         except (httpx.HTTPError, ValueError):
-            return [], False
+            pass
+        try:
+            return evaluate_rules(txn, x, self.cfg), True, f"{RESPALDO}:{self.cfg.get('version', 'sin-version')}"
+        except Exception:  # noqa: BLE001 — la operación se decide igual, con el modelo, y queda marcada
+            return [], False, self.version

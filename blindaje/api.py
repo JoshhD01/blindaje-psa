@@ -31,11 +31,13 @@ from blindaje.configuracion import Configurador
 from blindaje.engine import BlindajeEngine
 from blindaje.features import TIPOS_DESTINO, TIPOS_OPERACION
 from blindaje.lista import ListaRestrictiva, listable
+from blindaje.rules import RESPALDO
 
 LAT = Histogram("blindaje_decision_seconds", "Latencia de la decisión",
                 buckets=(.001, .0025, .005, .01, .025, .05, .1, .2, .3, .5, 1))
 DEC = Counter("blindaje_decisiones_total", "Decisiones por tipo", ["decision"])
-RULE_FAIL = Counter("blindaje_reglas_fallidas_total", "Decisiones tomadas sin respuesta del motor de reglas")
+RULE_FAIL = Counter("blindaje_reglas_fallidas_total", "Decisiones tomadas sin reglas duras (ni OPA ni el respaldo)")
+RULE_BACKUP = Counter("blindaje_reglas_respaldo_total", "Decisiones con las reglas en Python porque OPA no respondió")
 EVENTS = Counter("blindaje_eventos_total", "Eventos de sesión aplicados al estado")
 
 
@@ -131,6 +133,8 @@ async def score(t: Transaccion):
     DEC.labels(out["decision"]).inc()
     if not out["reglas_ok"]:
         RULE_FAIL.inc()
+    elif out["version_reglas"].startswith(RESPALDO):
+        RULE_BACKUP.inc()
     return out
 
 
