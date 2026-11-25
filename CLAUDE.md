@@ -93,7 +93,8 @@ Invariantes que cruzan archivos:
   legibles de variables en `blindaje/variables.py`. La identidad viaja en la cabecera `X-Analista` hasta cerrar D2-01.
   Pruebas: `tests/test_api_analistas.py` (bitácora sintética) y `web/src/**/*.test.ts` (vitest). Las gráficas son SVG
   propios (`components/Graficas.tsx`: `Barras`, `Linea`) y la SHAP es `Contribuciones.tsx`. Revisión de diseño:
-  `/hallmark audit web/src` (sloplint con `--scope app --render`).
+  `/hallmark audit web/src` (sloplint con `--scope app --render` y un `--url` por pantalla con la API arriba; el render
+  necesita `HALLMARK_PUPPETEER=%USERPROFILE%\.hallmark-tools`, donde está `puppeteer-core`, fuera del repo).
 - **Interfaz del administrador** (`/app/admin`, `blindaje/api_admin.py` → `/v1/admin/*`, identidad en `X-Admin` hasta
   D2-01): supervisa y gobierna, **no revisa casos** (la revisión con `X-Admin` da 403). Datos en `blindaje/administracion.py`
   (subclase de `Bitacora`; tablas en `audit.TABLAS_ADMIN`, creadas al arrancar en SQLite y Postgres; toda acción va a

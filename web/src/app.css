@@ -2,7 +2,7 @@
  * nav: top bar, wordmark, four destinations, search; a status strip under it (D2-01, analyst, test data) · signature: the review queue as a departure board on the one ink plate of the home screen, the pending count in amber · states: loading, empty, error, full on every region that loads data · wayfind: platform (light), night (dark), cobalt for live and the primary action, amber for figures on ink and for attention fills
  * axes: light/grotesk-sans/cool · posture: committed · modes: light+dark · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: S, a stat row could open any dashboard; the home now opens on the queue board instead and keeps one lead figure */
-/* Hallmark · waive 39b · the ayuda glyph is 20px and its ::before draws a 44px hit area · una ayuda junto a cada etiqueta no puede medir 32 px sin tapar la etiqueta */
+/* Hallmark · waive 39b · the ayuda glyph is 20px and its ::before draws a 44px hit area · en cada pantalla la ayuda va pegada a su etiqueta: a 32 px la taparía, así que el círculo mide 20 px y toca en 44 px */
 /* Hallmark · dropped #f-texto, #f-tipo, #f-origen, #f-monto, #nota, #analista · none is gone: each field keeps its id and now also has a name, which the record keys on; form 1 is now the search form because the sidebar left */
 /* Hallmark · dropped onClick={() => r && navegar(`/casos/${r.cola.primeros[0].id_transaccion}`)}, onClick={() => setMenu(true)} · the first moved into the queue board button as primero, the second is now one toggle that opens and closes the menu */
 /* Hallmark · dismissed 23 · the amber pending count on the ink plate is the Wayfind figure on ink, not accent; cobalt stays on the primary action and the current tab */
