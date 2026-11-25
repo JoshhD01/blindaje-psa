@@ -95,7 +95,37 @@ Estaban en la lista de Fase 1, pero su propia descripción las ubicaba más adel
 | #8 | **Cifrado en tránsito y en reposo.** Hoy todo corre en 127.0.0.1 sin TLS, y SQLite y Postgres no están cifrados. | 2 | Fuera del alcance de una demo local. Ver OpenBao y mTLS más abajo. |
 | #9 | **Autenticación de la API y de la consola.** `/v1/score` y `/v1/lista` no piden credenciales, y la consola usa un nombre de analista libre. | 3 | Corre solo en local. En producción va detrás del API Gateway y Keycloak. La parte de `/v1/estado/recargar` pasó a D1-08. |
 
+## Prioridad después del MVP (2026-11-25)
+
+Orden de trabajo una vez cerrado el MVP. Sale de dos cosas: dónde está frágil la app (la revisión de seguridad de
+arriba) y qué pesa en los criterios del caso (efectividad 30 %, viabilidad 20 %, explicabilidad 15 %, experiencia del
+cliente 15 %, seguridad y cumplimiento 10 %). La efectividad ya está cerca del techo en sep–oct (99,8 % detectado,
+46,3 % de falsos positivos): lo que falta es que esa cifra se sostenga y cubrir los criterios donde hoy no hay nada.
+
+| # | Qué implementar | Qué parte frágil refuerza | Criterio | Deudas | Alcance mínimo |
+|---|---|---|---|---|---|
+| 1 | **Credencial de servicio e idempotencia** en `/v1/score`, `/v1/eventos` y `/v1/lista` | El estado vivo con el que decide el motor: hoy lo escribe cualquiera que llegue a la API. Un evento sembrado 11 minutos antes vuelve «conocido» el celular del atacante y apaga la señal de dispositivo nuevo. Es lo que un defraudador sí puede tocar | Efectividad, seguridad | D2-10 | API key o HMAC del orquestador; `id_transaccion` e `id_evento` se aplican una sola vez; fechas futuras o fuera de orden revisadas. No depende de Supabase |
+| 2 | **Supabase JWT** para analistas y administradores | La identidad de las personas: auditoría, doble aprobación, bloqueos devueltos y hábeas data registran hoy un nombre libre | Explicabilidad, seguridad | D2-01, D2-03, luego D2-02 | Código por correo en el proyecto real; la API verifica el JWT y deja de aceptar `X-Analista` y `X-Admin` |
+| 3 | **Contrato de falla de `/v1/score` + Alertmanager** | Los caminos que fallan abiertos: un 500 sin instrucción para el orquestador y la bitácora que descarta filas sin avisar | Viabilidad técnica | D2-11 | Respuesta de degradación documentada; alertas por p99 > 300 ms, `bitacora_descartadas` > 0, `blindaje_reglas_respaldo_total` > 0 y `reglas_ok=false` |
+| 4 | **Passkeys FIDO2** para ejecutar el `desafiar` (WebAuthn directo, sin Keycloak) | La cifra de detección: cuenta los 1.217 desafíos de sep–oct como detectados, pero la huella del simulador es solo pantalla (`onHuella` no avisa a la API). El OTP por SMS no sirve contra la duplicación de SIM, que existe para robar ese código | Experiencia del cliente, efectividad | — | Registro y verificación en el simulador; el resultado vuelve a la decisión (superado → aprobar, fallido o «No fui yo» → retener) y a la bitácora. Contra la ingeniería social no sirve la passkey: ahí va un aviso con pausa |
+| 5 | **Gitleaks + TLS** | Datos y secretos: sin cifrado en tránsito ni en reposo, credenciales de ejemplo en el compose | Seguridad y cumplimiento (el caso nombra el cifrado) | #8 | Gitleaks en pre-commit y CI; Caddy con TLS frente a la API; `ssl=on` en Postgres; `pgcrypto` en columnas sensibles. Linkerd, cert-manager y OpenBao siguen en Fase 2 |
+| 6 | **Red de cuentas con NetworkX** en el caso del analista | Lo que el caso dice que las reglas no ven: «las redes de cuentas que reciben el dinero». No sube la detección (mulas y QR ya en 100 %); da explicabilidad y SARLAFT | Explicabilidad, presentación | — | Subgrafo del destino con solo operaciones anteriores al caso y un SVG propio. Apache AGE queda para producción |
+| 7 | **Evidently** | Deriva sin vigilar: Grafana solo mira latencia y decisiones | Viabilidad técnica | — | Reporte de deriva agosto frente a sep–oct en la pantalla Modelo de la administración |
+| 8 | **MLflow** (sin Airflow) | Versionado de modelos: hoy solo fecha y hash en `metadata.json` | Viabilidad técnica | #5 | `train.py` registra parámetros, métricas y artefactos. Reentrenar con las etiquetas de analistas no entra: mezclaría ventanas |
+
+**No se priorizan:**
+- Kafka obligatorio, Flink, Feast, Kubernetes + KEDA y Chaos Mesh: la latencia y los 150 TPS ya se cumplen (p99 de
+  33 ms) y son contenedores frágiles en una demo en vivo. Van en el diagrama como hoja de ruta.
+- Apache AGE y OpenSearch: NetworkX y Postgres cubren lo mismo a esta escala.
+- Presidio, clasificador de reclamos, biometría de comportamiento y RootBeer: el caso no trae esos datos, y la regla
+  es usar solo los datos entregados.
+- Fairlearn: `fairness.py` ya audita, y corregir lo de Cauca exigiría la región, que está prohibida. A lo sumo, cruzar
+  las cifras con `MetricFrame`.
+- CAMARA SIM Swap API y QR firmados: serían una maqueta; `cambio_sim_48h` y el patrón del comercio ya los detectan.
+
 ## Tecnologías del VSM no implementadas (fases 2 a 5)
+
+El orden de implementación está en «Prioridad después del MVP»; la columna Fase es la del VSM original.
 
 | Tecnología | Para qué en el VSM | Estado en el MVP | Fase |
 |---|---|---|---|
@@ -103,7 +133,7 @@ Estaban en la lista de Fase 1, pero su propia descripción las ubicaba más adel
 | Feast | Almacén de variables en línea y fuera de línea | `features.py` es la única fuente de verdad, con prueba de paridad entre entrenamiento y línea | 2–3 |
 | NetworkX → Apache AGE | Red de cuentas, mulas y SARLAFT | Contadores precalculados (remitentes distintos del destino, víctimas nuevas, entradas y salidas del origen) y lista restrictiva dinámica. Sin grafo ni componentes conexas | 4 |
 | OpenSearch | Bitácora de auditoría consultable | SQLite o Postgres con variables, contribuciones SHAP y versiones por decisión | 2 |
-| Keycloak + passkeys FIDO2 | Ejecutar el `desafiar` (autenticación reforzada) | La API devuelve `desafiar` y el mensaje al cliente; el desafío no se ejecuta | 3 |
+| Keycloak + passkeys FIDO2 | Ejecutar el `desafiar` (autenticación reforzada) | La API devuelve `desafiar` y el mensaje al cliente; el simulador (`/app/cliente`) pide una huella simulada, pero su resultado no llega a la API | 3 |
 | Apache Airflow + MLflow | Reentrenamiento semanal y registro de modelos | `python -m blindaje.train` manual; versión por fecha y hash en `metadata.json` | 2 |
 | Fairlearn | Auditoría de equidad | `blindaje/fairness.py` propio (tasas por departamento y edad, prueba binomial) | 2 |
 | Evidently | Deriva de datos y del modelo | No existe; Grafana solo muestra latencia, TPS y decisiones | 3 |
@@ -113,7 +143,7 @@ Estaban en la lista de Fase 1, pero su propia descripción las ubicaba más adel
 | Gitleaks | Evitar subir secretos a Git | Solo `.gitignore`; falta el hook de pre-commit | 2 |
 | Kubernetes + KEDA | Escalar con la demanda (picos de quincena) | Docker Compose local | 3 |
 | Alertmanager | Alertas operativas | Prometheus sin reglas de alerta | 3 |
-| Appsmith | Consola de casos de producción | Streamlit | 3 |
+| Appsmith | Consola de casos de producción | `web/` (React + Vite) para analistas, administración y simulador del cliente | 3 |
 | CAMARA SIM Swap API | Consultar al operador si hubo cambio de SIM | Se usa `cambio_sim_48h` y el evento `cambio_sim_detectado` de los datos | 5 |
 | Lista compartida de mulas | Intercambio entre entidades | Lista restrictiva interna a partir de confirmaciones de analistas | 5 |
 | Biometría de comportamiento | Ritmo de tecleo y forma de usar el celular | No hay estas señales en los datos | 5 |
@@ -123,6 +153,9 @@ Estaban en la lista de Fase 1, pero su propia descripción las ubicaba más adel
 | Chaos Mesh | Pruebas de resiliencia | Solo la degradación de OPA (si no responde en 50 ms, decide el modelo con `reglas_ok=false`) | 5 |
 
 ## Registro de cambios
+
+- **2026-11-25 (prioridad):** orden de tecnologías después del MVP según la revisión de seguridad y los
+  criterios del caso. La tabla de tecnologías deja de citar Streamlit.
 
 - **2026-11-25:** cerradas D2-04 (reaplicar el registro de la lista), D2-05 (guía de arranque) y D2-06 (render de
   Hallmark). Revisión de seguridad: cerradas D2-07 a D2-09; abiertas D2-10 (estado sin credenciales) y D2-11

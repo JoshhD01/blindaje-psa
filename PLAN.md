@@ -302,8 +302,14 @@ Antes de empezar, en el equipo de la demo: `python -m blindaje.train` (~20 s, de
 
 ## 10. Después del MVP
 
-Ver [`deudas.md`](deudas.md). En resumen:
-- **Fase 2 (piloto en sombra):** reentrenar con la tabla `etiquetas` (Airflow + MLflow), recalibrar umbrales a la prevalencia real, Fairlearn, OpenBao, mTLS y OpenSearch.
-- **Fase 3:** Keycloak + passkeys para ejecutar `desafiar`, Flink, Kubernetes + KEDA, Evidently.
-- **Fase 4:** Apache AGE para redes de mulas y SARLAFT, QR firmados y clasificador de reclamos.
-- **Fase 5:** CAMARA SIM Swap API, lista compartida de mulas y Chaos Mesh.
+Orden de trabajo (detalle y porqué en [`deudas.md`](deudas.md), «Prioridad después del MVP»):
+1. Credencial de servicio e idempotencia en `/v1/score`, `/v1/eventos` y `/v1/lista` (D2-10).
+2. Supabase JWT para analistas y administradores (D2-01, D2-03, D2-02).
+3. Contrato de falla de `/v1/score` y Alertmanager (D2-11).
+4. Passkeys FIDO2 para ejecutar `desafiar` (WebAuthn directo).
+5. Gitleaks y TLS (deuda #8).
+6. Red de cuentas con NetworkX en el caso del analista.
+7. Evidently (deriva agosto frente a sep–oct). 8. MLflow, sin Airflow.
+
+Las fases 2 a 5 del VSM (Flink, Kubernetes + KEDA, Apache AGE, OpenSearch, CAMARA, Chaos Mesh…) siguen como
+arquitectura objetivo, no como orden de trabajo.
