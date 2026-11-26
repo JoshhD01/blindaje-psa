@@ -31,7 +31,8 @@ copy .env.example .env
 ```
 
 En `.env`:
-- pon tu clave en `BLINDAJE_API_KEY=`. Genérala en PowerShell, sin páginas externas:
+- pon tu clave en `BLINDAJE_API_KEY=`. Es una contraseña que inventas tú: qué es y para qué sirve, en la
+  sección 1, paso 3. Genérala en PowerShell, sin páginas externas:
   ```powershell
   $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
   ```
@@ -91,11 +92,33 @@ copy .env.example .env
 copy config\opa-data.example.json policies\data.json   # umbrales de ejemplo; los reales los da el líder
 ```
 
-**3. La credencial de servicio.** Sin ella la API responde 503 a todo.
+**3. La credencial de servicio (`BLINDAJE_API_KEY`).**
+
+**Qué es:** una contraseña larga y aleatoria que **inventas tú**. No viene de ningún servicio ni hay que pedirla.
+
+**Para qué sirve:** en producción, el sistema de pagos de Yuma Pay le pregunta al motor «¿apruebo esta operación?».
+La clave demuestra que quien pregunta es ese sistema y no un atacante. Sin ella, cualquiera podría:
+- mandar operaciones o eventos falsos, por ejemplo para que el celular del atacante parezca «conocido»;
+- meter una cuenta inocente en la lista restrictiva.
+
+Viaja en la cabecera `X-API-Key`.
+
+**Cómo generarla:**
 ```powershell
 python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
-Copia el resultado en `.env`, en la línea `BLINDAJE_API_KEY=...`. No la compartas por chat ni la subas a git.
+Copia el resultado en `.env`, en la línea `BLINDAJE_API_KEY=...`, y reinicia la API.
+
+**Qué cambia sin ella:**
+
+| Sin la clave | Con la clave |
+|---|---|
+| `/v1/score`, `/v1/eventos` y `/v1/lista` responden 503 (la API se cierra a propósito) | Deciden normal |
+| La web de analistas, la administración y el simulador **sí funcionan** (corren en el navegador y no la usan) | Igual |
+| El puente al sandbox, `probar_casos.py`, las pruebas de carga y `requests.http` fallan | La leen solos de `.env` |
+
+Cada compañero genera **la suya**: cada uno corre su propia API, así que no tiene que coincidir con la de nadie.
+**No la compartas** por chat ni la subas a git (`.env` está en `.gitignore`).
 
 **4. La web.**
 ```powershell
