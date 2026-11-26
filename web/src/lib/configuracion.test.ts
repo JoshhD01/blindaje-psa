@@ -2,21 +2,21 @@ import { describe, expect, it } from "vitest";
 import type { Cambio, Config } from "./apiAdmin";
 import { iguales, leerNumero, restante, textoNumero, todoEndurece, tonoMetrica, valorLegible } from "./configuracion";
 
-const base: Config = { reglas: { salidas: ["pago_qr", "retiro_cajero"], sim_monto_min: 300000, reglas_inactivas: [] }, umbrales: { retener: 0.0176, desafiar: 0.0032 } };
+const base: Config = { reglas: { salidas: ["pago_qr", "retiro_cajero"], sim_monto_min: 300000, reglas_inactivas: [] }, umbrales: { retener: 0.9, desafiar: 0.5 } };
 
 const cambio = (endurece: boolean): Cambio => ({ campo: "retener", grupo: "umbrales", nombre: "Retener", regla: null, unidad: "probabilidad", antes: 0.5, despues: 0.4, endurece });
 
 describe("configuración del motor", () => {
   it("compara sin importar el orden de las listas", () => {
-    const otra: Config = { reglas: { reglas_inactivas: [], sim_monto_min: 300000, salidas: ["retiro_cajero", "pago_qr"] }, umbrales: { desafiar: 0.0032, retener: 0.0176 } };
+    const otra: Config = { reglas: { reglas_inactivas: [], sim_monto_min: 300000, salidas: ["retiro_cajero", "pago_qr"] }, umbrales: { desafiar: 0.5, retener: 0.9 } };
     expect(iguales(base, otra)).toBe(true);
-    expect(iguales(base, { ...otra, umbrales: { retener: 0.017, desafiar: 0.0032 } })).toBe(false);
+    expect(iguales(base, { ...otra, umbrales: { retener: 0.89, desafiar: 0.5 } })).toBe(false);
   });
 
   it("muestra cada valor en su unidad", () => {
     expect(valorLegible(300000, "cop")).toBe("$ 300.000");
     expect(valorLegible(2880, "min")).toBe("2.880 min");
-    expect(valorLegible(0.017588, "probabilidad")).toBe("0,0176");
+    expect(valorLegible(0.123456, "probabilidad")).toBe("0,1235");
     expect(valorLegible(false, "activa")).toBe("Apagada");
     expect(valorLegible(["pago_qr"], "lista", { pago_qr: "Pago QR" })).toBe("Pago QR");
     expect(valorLegible(null, "conteo")).toBe("sin umbral (no aplica)");
@@ -48,7 +48,7 @@ describe("configuración del motor", () => {
     expect(leerNumero("")).toBeNull();
     expect(leerNumero("1.000.000")).toBeUndefined();
     expect(leerNumero("-3")).toBeUndefined();
-    expect(textoNumero(0.017588002607226372)).toBe("0,017588");
+    expect(textoNumero(0.12345678901234)).toBe("0,123457");
     expect(textoNumero(null)).toBe("");
   });
 });
