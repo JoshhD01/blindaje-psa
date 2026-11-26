@@ -18,6 +18,7 @@ Esta lista recoge lo que el PLAN y el VSM nombran y que **no** quedó construido
 | ID | Deuda y evidencia | Rol | Esf. | Criterio de cierre | VSM | Estado |
 |---|---|---|---|---|---|---|
 | D2-01 | **El ingreso por código de Supabase falla y no está conectado a las interfaces.** Reportado el 2026-11-21: el código de verificación no funciona en el proyecto real (falta el mensaje exacto de *Logs → Auth*). Mientras tanto la interfaz de analistas (`web/`) y sus endpoints (`/v1/analista/*`) identifican al analista con la cabecera `X-Analista`, sin autenticación: solo es aceptable porque la API escucha en 127.0.0.1. Causas a revisar en orden: (1) el hook de access token falla y bloquea `verify` ("Error running hook"); (2) la plantilla sigue enviando el enlace y no `{{ .Token }}`; (3) el largo del código configurado no coincide con el que se teclea; (4) el CAPTCHA está activo y la prueba no envía `captchaToken`; (5) el código venció (*Email OTP Expiration*). | Seguridad + Backend | M | Ingreso de punta a punta con código en el proyecto real; la web pide el código y solo abre con rol `analista` (`mi_rol()`); la API verifica el JWT de Supabase en `/v1/analista/*` y `/v1/admin/*` (rol `administrador`) y deja de aceptar `X-Analista` y `X-Admin`; prueba automatizada del flujo. | 5, 6, 9 | Abierta |
+| D2-12 | **El entrenamiento no da el mismo modelo en Linux que en Windows.** Mismo código, datos, umbrales y versiones (xgboost 3.4.1, scikit-learn 1.9.1, numpy 2.5.4, pandas 2.3.3), 14 CPU en los dos. El modelo que entrena el servicio `preparar` en Docker da 46,8 % de FP, 918 alertas y 3,01 % de legítimas desafiadas, frente a 46,3 %, 911 y 2,95 % en Windows. La puerta de calidad no aprueba en Linux (presupuesto de desafíos de 3 %). Cada plataforma por separado sí es determinista. Hoy se esquiva copiando `models/` del líder (`GUIA_EQUIPO.md`). | ML | M | Una plataforma de referencia: entrenar en el contenedor y que esas sean las cifras oficiales, o encontrar la fuente (umbrales de agosto, `nthread`, orden de suma en `hist`) y fijarla; `report.json` igual en Windows y en Docker. | 3 | Abierta |
 
 ## Interfaz del administrador (2026-11-22, rama `admin`)
 
@@ -154,6 +155,7 @@ El orden de implementación está en «Prioridad después del MVP»; la columna 
 
 ## Registro de cambios
 
+- **2026-11-26:** servicio `preparar` en Docker (un clon nuevo corre solo con Docker); se abre D2-12 al comparar el modelo entrenado en Linux con el de Windows.
 - **2026-11-26:** se quitan los umbrales reales de `deudas.md` (D1-05) y de `web/src/lib/configuracion.test.ts`; la prueba usa valores sintéticos.
 - **2026-11-25 (D2-10):** credencial de servicio, idempotencia y límite de fecha futura en la entrada del estado.
 

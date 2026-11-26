@@ -26,7 +26,7 @@ Necesitas Git y Docker Desktop encendido.
 git clone https://github.com/JoshhD01/blindaje-psa.git      # privado: pide que te agreguen como colaborador
 cd blindaje-psa
 # 1. Copia aquí la carpeta Caso_de_estudio_Yuma_Pay/ que te entrega el líder
-# 2. (Opcional) copia policies\data.json con los umbrales reales, también del líder
+# 2. Para presentar con las cifras oficiales: copia también models\ y policies\data.json del líder
 copy .env.example .env
 ```
 
@@ -40,10 +40,11 @@ En `.env`:
 Después:
 ```powershell
 docker compose --profile app up -d --build
-docker compose logs -f preparar        # la primera vez entrena el modelo y calcula el estado (~2–5 min)
+docker compose logs -f preparar        # la primera vez: imagen + modelo + estado, ~2 min
 ```
 
-Cuando `preparar` diga «Listo», abre http://127.0.0.1:8000/app.
+Cuando `preparar` diga «Listo», abre http://127.0.0.1:8000/app. Probado con un clon limpio: los 16 casos de
+`probar_casos.py` y el contrato de la API dan «TODO OK» contra el contenedor.
 
 **Qué hace `preparar`:**
 - Revisa que esté el paquete del caso; si falta, se detiene y lo dice.
@@ -52,9 +53,18 @@ Cuando `preparar` diga «Listo», abre http://127.0.0.1:8000/app.
 - Calcula el estado al 1 de septiembre si no existe.
 - Las veces siguientes no rehace nada y la API arranca en segundos.
 
-**Qué pasa sin los umbrales reales:** el sistema funciona igual, pero las métricas no serán las del pitch. Con
-umbrales de ejemplo da 47,3 % de falsos positivos en vez de 46,3 %, y la puerta de calidad sale «NO aprobada» por el
-presupuesto de desafíos. Cuando tengas el `policies/data.json` real:
+**Las cifras del pitch salen del `models/` del líder, no de entrenar en Docker.** El mismo código, con las mismas
+librerías, entrena en Linux un modelo apenas distinto al de Windows (D2-12 en `deudas.md`):
+
+| | Oficial (Windows) | Entrenado en Docker |
+|---|---|---|
+| Falsos positivos | 46,3 % | 46,8 % |
+| Alertas para analistas | 911 | 918 |
+| Legítimas desafiadas | 2,95 % | 3,01 % |
+| Puerta de calidad | aprobada | **no aprobada** (pasa el presupuesto de desafíos de 3 % por 0,01) |
+
+Todo funciona igual con el modelo de Docker; solo cambian esas cifras. Si copias el `models/` del líder,
+`preparar` lo respeta y no entrena. Para volver a entrenar a propósito:
 ```powershell
 docker compose --profile app run --rm preparar python -m blindaje.preparar --forzar
 docker compose --profile app up -d

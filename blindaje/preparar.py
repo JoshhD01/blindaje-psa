@@ -62,12 +62,13 @@ def main(argv: list[str] | None = None) -> int:
     else:
         shutil.copyfile(config.CONFIG_DIR / "opa-data.example.json", reglas)
         print("[preparar] policies/data.json no existía: se copiaron los umbrales de EJEMPLO "
-              "(config/opa-data.example.json). El sistema funciona, pero el modelo y las métricas no serán los "
-              "oficiales del pitch. Los reales son confidenciales y los entrega el líder; con ellos: --forzar.")
+              "(config/opa-data.example.json). Los reales son confidenciales y los entrega el líder.")
 
     motivo = "--forzar" if args.forzar else motivo_para_entrenar()
     if motivo:
-        print(f"[preparar] Entrenando el modelo ({motivo})…", flush=True)
+        print(f"[preparar] Entrenando el modelo ({motivo})…\n"
+              "  Para las cifras oficiales del pitch, copia models/ del líder en vez de entrenar aquí: en Linux "
+              "(Docker) el entrenamiento no da exactamente el mismo modelo que en Windows (D2-12).", flush=True)
         from blindaje import train
         train.main([])
     else:
