@@ -34,6 +34,7 @@ python -m pytest -m "not integracion" --cov=blindaje --cov=console
 
 python -m blindaje.train                       # ~20 s → models/ (modelo, umbrales, report.json); determinista
 python -m blindaje.warm_state                  # estado hasta 2026-09-01 → data/state_snapshot.pkl (y Valkey si BLINDAJE_STATE=valkey)
+python -m blindaje.preparar [--forzar]         # solo lo que falte: policies/data.json de ejemplo, train, warm_state (servicio preparar en Docker)
 $env:BLINDAJE_MODO_PRUEBAS="1"; uvicorn blindaje.api:app --host 127.0.0.1 --port 8000   # BLINDAJE_API_KEY en .env (si no, 503)
 $env:BLINDAJE_DEMO="1"                         # + simulador del cliente en /app/cliente (/v1/demo/*; si no, 404)
 python Caso_de_estudio_Yuma_Pay\04_Sandbox_API\mock_api.py   # sandbox :8080
@@ -44,7 +45,7 @@ python probar_casos.py [--api URL] [--infra]   # 16 casos de punta a punta + con
 python -m loadtest.carga_abierta --tps 150 --segundos 60     # evidencia de carga (Locust mide su propia cola)
 
 docker compose up -d                           # infraestructura opcional
-docker compose --profile app up -d --build     # API con la web en contenedores (perfiles: app, evaluacion, carga)
+docker compose --profile app up -d --build     # API con la web en contenedores; preparar entrena y calcula el estado si faltan (perfiles: app, evaluacion, carga)
 MSYS_NO_PATHCONV=1 docker compose run --rm opa test /policies -v   # reglas Rego (Git Bash)
 sh supabase/pruebas/correr.sh                  # migración de Supabase + 9 pruebas en un Postgres desechable
 ```

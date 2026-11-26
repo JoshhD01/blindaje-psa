@@ -21,7 +21,7 @@ from blindaje.reasons import MENSAJE_CLIENTE, explain
 from blindaje.rules import RuleEngine
 from blindaje.state import MemoryStore, make_store
 
-SNAPSHOT = config.ROOT / "data" / "state_snapshot.pkl"
+SNAPSHOT = config.SNAPSHOT_PATH
 FORMATO = "%Y-%m-%d %H:%M:%S"
 
 

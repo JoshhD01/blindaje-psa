@@ -189,7 +189,7 @@ docker compose up -d
 docker compose run --rm opa test /policies -v    # PASS 9/9  (en Git Bash: anteponer MSYS_NO_PATHCONV=1)
 ```
 
-**La aplicación en contenedores** (perfiles; requieren `models/` y `data/state_snapshot.pkl`). Los datos del caso, el modelo y el estado se montan desde el equipo y nunca entran a la imagen:
+**La aplicación en contenedores** (perfiles). Solo piden `Caso_de_estudio_Yuma_Pay/` y `.env` con `BLINDAJE_API_KEY`: el servicio `preparar` (`python -m blindaje.preparar`) copia los umbrales de ejemplo si falta `policies/data.json`, entrena si el modelo falta o no coincide con `features.py` y calcula el estado si falta, y la API arranca cuando termina. Con los umbrales de ejemplo las métricas no son las oficiales. Los datos del caso, el modelo y el estado se montan desde el equipo y nunca entran a la imagen; se montan carpetas, no archivos sueltos:
 
 ```powershell
 docker compose --profile app up -d --build                                    # API :8000 con la web en /app

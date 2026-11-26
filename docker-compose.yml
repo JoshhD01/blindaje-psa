@@ -4,7 +4,8 @@
 #   docker compose run --rm opa test /policies -v
 #   Interfaces web: :8088 Adminer (Postgres) · :5540 Redis Insight (Valkey) · :8089 Kafka UI
 #
-# La aplicación también corre en contenedores (perfiles; requieren models/ y data/state_snapshot.pkl):
+# La aplicación también corre en contenedores (perfiles). Solo pide Caso_de_estudio_Yuma_Pay/ y .env con
+# BLINDAJE_API_KEY: el servicio preparar entrena y calcula el estado si faltan (la primera vez, unos minutos).
 #   docker compose --profile app up -d --build                                  # API :8000 y web de analistas en /app
 #   BLINDAJE_MODO_PRUEBAS=1 docker compose --profile app --profile evaluacion up # + sandbox y puente (sep–oct)
 #   docker compose --profile app --profile carga run --rm locust                # Locust en Linux (150 TPS)
@@ -115,10 +116,28 @@ services:
   # ── Aplicación en contenedores (D1-11) ──
   # Datos del caso (NDA), modelo y snapshot se montan desde el equipo; nunca entran a la imagen.
   # La bitácora SQLite vive en el volumen app-data (sistema de archivos Linux, seguro para WAL).
+  # Se montan carpetas, no archivos sueltos: si un archivo falta, Docker crearía una carpeta vacía con su nombre.
+  preparar:                          # deja listo lo que falte (umbrales de ejemplo, modelo, estado) y termina
+    profiles: [app]
+    image: blindaje-psa:local
+    command: ["python", "-m", "blindaje.preparar"]
+    user: root                       # escribe en carpetas del equipo; en Linux esos archivos quedan de root
+    environment:
+      BLINDAJE_STATE: memory         # el snapshot; con Valkey además hay que correr warm_state (PLAN.md §4)
+      BLINDAJE_API_KEY: ${BLINDAJE_API_KEY:-}      # solo para avisar si falta
+    volumes:
+      - ./Caso_de_estudio_Yuma_Pay:/app/Caso_de_estudio_Yuma_Pay:ro
+      - ./models:/app/models
+      - ./policies:/app/policies
+      - ./data:/app/data
+    restart: "no"
+
   api:
     profiles: [app]
     build: .
     image: blindaje-psa:local
+    depends_on:
+      preparar: {condition: service_completed_successfully}
     ports: ["127.0.0.1:${BLINDAJE_API_PORT:-8000}:8000"]
     environment: &entorno-app
       BLINDAJE_STATE: ${BLINDAJE_STATE:-memory}
@@ -128,6 +147,7 @@ services:
       BLINDAJE_DEMO: ${BLINDAJE_DEMO:-0}
       BLINDAJE_API_KEY: ${BLINDAJE_API_KEY:-}     # D2-10: sin ella /v1/score responde 503 (va en .env)
       BLINDAJE_SQLITE: /app/data/blindaje.db
+      BLINDAJE_SNAPSHOT: /app/estado/state_snapshot.pkl   # ./data del equipo, lo escribe preparar
       VALKEY_URL: redis://valkey:6379/0
       OPA_URL: http://opa:8181/v1/data/blindaje/decision
       DATABASE_URL: postgresql://blindaje:blindaje@postgres:5432/blindaje
@@ -136,8 +156,8 @@ services:
     volumes: &montajes-app
       - ./Caso_de_estudio_Yuma_Pay:/app/Caso_de_estudio_Yuma_Pay:ro
       - ./models:/app/models:ro
-      - ./policies/data.json:/app/policies/data.json:ro
-      - ./data/state_snapshot.pkl:/app/data/state_snapshot.pkl:ro
+      - ./policies:/app/policies:ro
+      - ./data:/app/estado:ro
       - app-data:/app/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/salud', timeout=2)"]

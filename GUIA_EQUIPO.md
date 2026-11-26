@@ -18,6 +18,53 @@ Todo está pensado para **Windows con PowerShell** y se corre desde la carpeta d
 
 ---
 
+## Camino corto: solo Docker (para usar y mostrar, sin instalar Python ni Node)
+
+Necesitas Git y Docker Desktop encendido.
+
+```powershell
+git clone https://github.com/JoshhD01/blindaje-psa.git      # privado: pide que te agreguen como colaborador
+cd blindaje-psa
+# 1. Copia aquí la carpeta Caso_de_estudio_Yuma_Pay/ que te entrega el líder
+# 2. (Opcional) copia policies\data.json con los umbrales reales, también del líder
+copy .env.example .env
+```
+
+En `.env`:
+- pon tu clave en `BLINDAJE_API_KEY=`. Genérala en PowerShell, sin páginas externas:
+  ```powershell
+  $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+  ```
+- cambia a `BLINDAJE_DEMO=1` y `BLINDAJE_MODO_PRUEBAS=1`.
+
+Después:
+```powershell
+docker compose --profile app up -d --build
+docker compose logs -f preparar        # la primera vez entrena el modelo y calcula el estado (~2–5 min)
+```
+
+Cuando `preparar` diga «Listo», abre http://127.0.0.1:8000/app.
+
+**Qué hace `preparar`:**
+- Revisa que esté el paquete del caso; si falta, se detiene y lo dice.
+- Copia los umbrales de ejemplo si no hay reales.
+- Entrena si no hay modelo o si quedó viejo.
+- Calcula el estado al 1 de septiembre si no existe.
+- Las veces siguientes no rehace nada y la API arranca en segundos.
+
+**Qué pasa sin los umbrales reales:** el sistema funciona igual, pero las métricas no serán las del pitch. Con
+umbrales de ejemplo da 47,3 % de falsos positivos en vez de 46,3 %, y la puerta de calidad sale «NO aprobada» por el
+presupuesto de desafíos. Cuando tengas el `policies/data.json` real:
+```powershell
+docker compose --profile app run --rm preparar python -m blindaje.preparar --forzar
+docker compose --profile app up -d
+```
+
+Con este camino puedes **usar** todo: secciones 4 a 6. Para **programar** (editar, correr pruebas y hacer commits)
+sigue la instalación completa de la sección 1.
+
+---
+
 ## 1. Instalar (una sola vez, ~15 min)
 
 **Necesitas:** Git, **Python 3.13**, **Node.js 22** y VS Code. Docker Desktop solo si vas a usar la infraestructura
@@ -237,7 +284,7 @@ python -m pytest -m integracion
 python probar_casos.py --infra
 ```
 
-La aplicación entera en contenedores:
+La aplicación entera en contenedores (ver «Camino corto: solo Docker» al inicio):
 ```powershell
 docker compose --profile app up -d --build
 ```

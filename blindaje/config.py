@@ -39,6 +39,8 @@ OPA_URL = os.getenv("OPA_URL", "http://127.0.0.1:8181/v1/data/blindaje/decision"
 OPA_TIMEOUT_S = float(os.getenv("OPA_TIMEOUT_S", "0.05"))
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://blindaje:blindaje@127.0.0.1:15432/blindaje")
 SQLITE_PATH = Path(os.getenv("BLINDAJE_SQLITE", ROOT / "data" / "blindaje.db"))
+# Estado vivo hasta el 1 de septiembre (warm_state). En Docker la API lo lee de ./data montado aparte (docker-compose.yml)
+SNAPSHOT_PATH = Path(os.getenv("BLINDAJE_SNAPSHOT", ROOT / "data" / "state_snapshot.pkl"))
 KAFKA_BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "127.0.0.1:29092")
 SANDBOX_URL = os.getenv("SANDBOX_URL", "http://127.0.0.1:8080")
 API_URL = os.getenv("BLINDAJE_API_URL", "http://127.0.0.1:8000")
