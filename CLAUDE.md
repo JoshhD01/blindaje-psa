@@ -143,4 +143,4 @@ Invariantes que cruzan archivos:
 ## Git
 
 Rama principal `main`; trabajo en ramas (`deudas-fase1`, `auth-supabase`). Commits atómicos estilo Conventional
-Commits en español, referenciando el ID de deuda (`D1-NN`) cuando aplica. Sin remoto configurado todavía.
+Commits en español, referenciando el ID de deuda (`D1-NN`) cuando aplica. Remoto `origin`: github.com/JoshhD01/blindaje-psa (privado; el historial anterior a `5121917` tiene umbrales reales en `deudas.md`, limpiarlo antes de hacerlo público).
