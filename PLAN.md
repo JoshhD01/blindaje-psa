@@ -224,7 +224,7 @@ locust -f loadtest\locustfile.py --host http://127.0.0.1:8000 --headless -u 150 
 
 ## 5. Resultados (septiembre–octubre, nunca vistos por el modelo)
 
-Modelo oficial entrenado en Docker (Paso C, punto 6), con el presupuesto de desafíos sobre las legítimas (D2-12). `models/report.json` (offline, 41.575 operaciones): 39.504 aprobar, 1.153 desafiar, 770 retener y 148 rechazar. **Pendiente:** volver a correr el sandbox oficial (`models/sandbox_metrics.json`) con este modelo; la latencia de abajo es de la medición anterior.
+Modelo oficial entrenado en Docker (Paso C, punto 6), con el presupuesto de desafíos sobre las legítimas (D2-12). Medido por el **sandbox oficial** (`models/sandbox_metrics.json`, 41.575 operaciones decididas una a una por HTTP, API en Windows cargando el modelo de Docker). El reporte offline (`models/report.json`, generado en el contenedor) da exactamente las mismas decisiones: 39.504 aprobar, 1.153 desafiar, 770 retener y 148 rechazar.
 
 | Indicador (sep–oct) | Motor actual | BLINDAJE PSA |
 |---|---|---|
@@ -234,7 +234,7 @@ Modelo oficial entrenado en Docker (Paso C, punto 6), con el presupuesto de desa
 | Momento de la decisión | hasta 15 min **después** de autorizar | **antes** de autorizar |
 | Alertas para analistas | 3.352 | **918** (−73 %) |
 | Operaciones sin fricción | — | 95,0 % (2,79 % de las legítimas con desafío, presupuesto 3 %; 1,05 % retenidas) |
-| Latencia en el sandbox | — | p50 14 ms · p99 47 ms |
+| Latencia en el sandbox | — | p50 14 ms · p99 33 ms (la API sola: p50 1,9 ms · p99 5,9 ms) |
 | Por modalidad (detectado) | toma de cuenta 58,6 · SIM swap 86,0 · ingeniería social 12,7 · QR 30,0 · mula 86,1 | 100 · 100 · 98,7 · 100 · 100 |
 
 **Carga** (`python -m loadtest.carga_abierta --tps 150 --segundos 60`, un solo proceso, estado en memoria): 150,0 TPS sostenidos, 0 fallas, p50 3 ms, p99 39 ms, ninguna sobre 300 ms. Al doble del pico (≈286 TPS): 0 fallas y p99 de 282 ms. En lazo cerrado la API rinde ~550 operaciones/s.
