@@ -74,6 +74,15 @@ def test_avisa_si_falta_la_credencial(equipo, monkeypatch, capsys):
     assert "BLINDAJE_API_KEY" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("contenedor, esperado", [(True, "es el modelo oficial"), (False, "solo para desarrollo")])
+def test_dice_si_el_modelo_es_el_oficial(equipo, monkeypatch, capsys, contenedor, esperado):
+    monkeypatch.setattr(config, "EN_CONTENEDOR", contenedor)
+    assert preparar.main([]) == 0
+    out = capsys.readouterr().out
+    assert esperado in out
+    assert ("docker compose" in out) is not contenedor     # fuera del contenedor dice cómo sacar el oficial
+
+
 def test_modelo_incompatible_pide_reentrenar(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
     assert "metadata.json" in preparar.motivo_para_entrenar()

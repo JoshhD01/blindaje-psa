@@ -32,7 +32,8 @@ python -m pytest tests/test_cola.py::test_filtros          # una prueba
 python -m pytest -m integracion                # necesita `docker compose up -d valkey opa`
 python -m pytest -m "not integracion" --cov=blindaje --cov=console
 
-python -m blindaje.train                       # ~20 s → models/ (modelo, umbrales, report.json); determinista
+python -m blindaje.train                       # ~20 s → models/ (modelo, umbrales, report.json); determinista por plataforma
+docker compose --profile app run --rm preparar python -m blindaje.preparar --forzar   # modelo OFICIAL (Docker = referencia, D2-12)
 python -m blindaje.warm_state                  # estado hasta 2026-09-01 → data/state_snapshot.pkl (y Valkey si BLINDAJE_STATE=valkey)
 python -m blindaje.preparar [--forzar]         # solo lo que falte: policies/data.json de ejemplo, train, warm_state (servicio preparar en Docker)
 $env:BLINDAJE_MODO_PRUEBAS="1"; uvicorn blindaje.api:app --host 127.0.0.1 --port 8000   # BLINDAJE_API_KEY en .env (si no, 503)
@@ -79,6 +80,11 @@ Invariantes que cruzan archivos:
   `BLINDAJE_RULES=opa`, si OPA no responde en 50 ms las mismas reglas corren en Python con `rules.cfg` (versión
   `python-respaldo:…` en la decisión, métrica `blindaje_reglas_respaldo_total`); `reglas_ok=false` solo si tampoco el
   respaldo evaluó.
+- **Plataforma de referencia del modelo (D2-12):** Windows y Linux no entrenan el mismo modelo bit a bit (punto
+  flotante). El oficial (cifras del pitch y `sandbox_metrics.json`) se entrena en la imagen Docker; Windows carga
+  esos `models/` y decide igual. `metadata.json["plataforma"]` y `/v1/salud.modelo_entrenado_en` lo dicen.
+  `train.pick_thresholds` cuenta el presupuesto de desafíos sobre las **legítimas** de agosto, con los desafíos de las
+  reglas (`rule_rank`), igual que la puerta: así el ruido de plataforma no decide la puerta.
 - **Dos escalas de puntaje:** los umbrales (`models/thresholds.json`) se aplican a la probabilidad **cruda**; el
   `puntaje` que se muestra es **calibrado** (isotónica). Una retenida puede mostrar 3 %. La cola de analistas ordena por
   `max(puntaje, precisión de las reglas activadas) × monto` (`blindaje/cola.py`; precisiones en

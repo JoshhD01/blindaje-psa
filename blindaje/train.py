@@ -7,7 +7,11 @@
 3. XGBoost aprende de los fraudes confirmados: número de árboles elegido con julio como validación
    interna y luego reentrenado con may–jul. Calibración isotónica con agosto.
 4. Umbrales elegidos en agosto: RETENER = máximo fraude detectado con precisión >= objetivo;
-   DESAFIAR = la franja siguiente hasta completar el presupuesto de desafíos.
+   DESAFIAR = la franja siguiente hasta que las legítimas desafiadas (modelo + reglas) llenen el presupuesto.
+
+El modelo oficial se entrena en la imagen Docker (plataforma de referencia): Windows y Linux no dan el mismo modelo
+bit a bit (punto flotante de cada plataforma), así que las cifras oficiales salen de un solo lugar (D2-12):
+    docker compose --profile app run --rm preparar python -m blindaje.preparar --forzar
 5. Mide septiembre–octubre (nunca visto) contra el motor actual en la misma ventana -> models/report.json
 """
 from __future__ import annotations
@@ -15,6 +19,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import platform
 import time
 from datetime import datetime
 
@@ -29,7 +34,7 @@ from sklearn.metrics import average_precision_score
 from blindaje import config
 from blindaje.baseline import baseline_report, indicadores
 from blindaje.datos import load_all, split_masks, to_epoch
-from blindaje.decision import combine
+from blindaje.decision import ORDEN, combine
 from blindaje.fairness import audit
 from blindaje.features import FEATURE_INDEX
 from blindaje.model import MODEL_FEATURES, add_anomaly
@@ -37,28 +42,54 @@ from blindaje.replay import build_features
 from blindaje.rules import RULE_TEXT, USED_FEATURES, evaluate_rules, load_rule_data
 from blindaje.simulacion import guardar as guardar_simulacion
 
+AVISO_REFERENCIA = ("El modelo oficial (las cifras del pitch) se entrena en la imagen Docker: "
+                    "docker compose --profile app run --rm preparar python -m blindaje.preparar --forzar")
+
+
+def plataforma() -> dict:
+    """Dónde se entrenó: Windows y Linux no dan el mismo modelo bit a bit; el oficial es el del contenedor (D2-12)."""
+    return {"so": f"{platform.system()} {platform.machine()}", "python": platform.python_version(),
+            "xgboost": xgb.__version__, "contenedor": config.EN_CONTENEDOR}
+
+
 XGB_PARAMS = {
     "objective": "binary:logistic", "eval_metric": "aucpr", "eta": 0.05, "max_depth": 5,
     "min_child_weight": 2, "subsample": 0.8, "colsample_bytree": 0.8, "lambda": 1.0, "nthread": 4, "seed": 7,
 }
 
 
-def pick_thresholds(raw: np.ndarray, y: np.ndarray, target_precision: float, budget: float) -> dict:
+def pick_thresholds(raw: np.ndarray, y: np.ndarray, target_precision: float, budget: float,
+                    rule_rank: np.ndarray | None = None) -> dict:
+    """Umbrales sobre la probabilidad cruda, elegidos en agosto.
+
+    RETENER: el corte más bajo cuya precisión aún llega a `target_precision`.
+    DESAFIAR: el corte más bajo con el que las legítimas desafiadas, por el modelo **o por una regla**, no pasan de
+    `budget` de las legítimas. Es lo mismo que mide la puerta de calidad en sep–oct. Antes el presupuesto se contaba
+    sobre todas las operaciones y sin las reglas: agosto quedaba en 3,27 % y la puerta pasaba o fallaba según el ruido
+    de la plataforma (D2-12). `rule_rank` es el ORDEN de la acción más estricta de las reglas en cada operación
+    (0 = ninguna); sin él se calcula como si no hubiera reglas.
+    """
+    raw, y = np.asarray(raw, dtype=float), np.asarray(y).astype(bool)
+    rank = np.zeros(len(raw), dtype=int) if rule_rank is None else np.asarray(rule_rank, dtype=int)
     order = np.argsort(-raw)
     s, yy = raw[order], y[order]
-    tp = np.cumsum(yy)
-    k = np.arange(1, len(s) + 1)
-    prec = tp / k
+    prec = np.cumsum(yy) / np.arange(1, len(s) + 1)
     # solo cortes en cambios de puntaje (empates juntos)
     valid = np.r_[s[1:] != s[:-1], True]
     ok = np.where(valid & (prec >= target_precision))[0]
-    i_ret = int(ok.max()) if len(ok) else 0
-    t_ret = float(s[i_ret])
-    n_des = int(budget * len(s))
-    i_des = min(len(s) - 1, i_ret + n_des)
-    while i_des > i_ret + 1 and not valid[i_des]:
-        i_des -= 1
-    t_des = float(s[i_des])
+    t_ret = float(s[int(ok.max()) if len(ok) else 0])
+
+    legit, bajo = ~y, raw < t_ret
+    ya_desafiadas = int((legit & bajo & (rank == ORDEN["desafiar"])).sum())   # una regla las desafía igual
+    permitido = int(budget * legit.sum()) - ya_desafiadas
+    # Legítimas que pasarían de aprobar a desafiar al bajar el umbral (ni regla ni retener del modelo)
+    cand = np.sort(raw[legit & bajo & (rank == ORDEN["aprobar"])])[::-1]
+    t_des = t_ret
+    k = min(max(permitido, 0), len(cand))
+    while 0 < k < len(cand) and cand[k - 1] == cand[k]:      # un empate en el corte haría pasar el tope
+        k -= 1
+    if k > 0:
+        t_des = float(cand[k - 1])
     return {"retener": t_ret, "desafiar": min(t_des, t_ret)}
 
 
@@ -179,13 +210,17 @@ def main(argv=None):
 
     print("4/5 Calibración y umbrales con agosto…")
     calibrator = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1).fit(raw[m_va], y[m_va])
-    thr = pick_thresholds(raw[m_va], y[m_va], args.target_precision, args.challenge_budget)
-    thr.update({"objetivo_precision_retener": args.target_precision, "presupuesto_desafios": args.challenge_budget})
-    print(f"   umbrales: retener >= {thr['retener']:.4f} · desafiar >= {thr['desafiar']:.4f}")
-
+    # Las reglas no dependen del modelo: se evalúan antes para que sus desafíos cuenten en el presupuesto
     rule_data = load_rule_data()
     rec = tx.to_dict("records")
     rules_all = [evaluate_rules(r, X[i], rule_data) for i, r in enumerate(rec)]
+    rule_rank = np.array([max((ORDEN[a["accion"]] for a in acc), default=0) for acc in rules_all])
+    thr = pick_thresholds(raw[m_va], y[m_va], args.target_precision, args.challenge_budget, rule_rank[m_va])
+    thr.update({"objetivo_precision_retener": args.target_precision, "presupuesto_desafios": args.challenge_budget})
+    print(f"   umbrales: retener >= {thr['retener']:.4f} · desafiar >= {thr['desafiar']:.4f}")
+    if thr["desafiar"] >= thr["retener"]:
+        print("   AVISO: las reglas ya llenan el presupuesto de desafíos; el modelo no desafía por su cuenta")
+
     levels = model_levels(raw, thr)
     decision = decide_batch(levels, rules_all)
 
@@ -207,6 +242,13 @@ def main(argv=None):
         "precision_reglas_validacion": precision_reglas(rules_all, y, m_va),
         "importancia_variables": {k: round(v, 2) for k, v in sorted(
             booster.get_score(importance_type="gain").items(), key=lambda kv: -kv[1])[:15]},
+        "plataforma": plataforma(),
+    }
+    # El presupuesto se cumple en agosto por construcción; sep–oct se mide con la misma definición (la puerta)
+    report["presupuesto_desafios"] = {
+        "presupuesto_pct": round(100 * args.challenge_budget, 2),
+        "agosto_legitimas_desafiadas_pct": report["blindaje_validacion"]["friccion"]["legitimas_desafiadas_pct"],
+        "sep_oct_legitimas_desafiadas_pct": report["blindaje_prueba"]["friccion"]["legitimas_desafiadas_pct"],
     }
     esc, base = report["blindaje_prueba"], report["linea_base_motor_actual_prueba"]
     ratio = esc["solo_retener"]["alertas_a_analista"] / max(base["marcadas"], 1)
@@ -227,6 +269,7 @@ def main(argv=None):
     (out / "thresholds.json").write_text(json.dumps(thr, indent=2), encoding="utf-8")
     meta = {"version": version, "features": MODEL_FEATURES, "n_rounds": n_rounds, "xgb_params": params,
             "model_sha256": hashlib.sha256((out / "model.json").read_bytes()).hexdigest()[:16],
+            "plataforma": plataforma(),
             "excluidas_no_discriminacion": ["departamento", "rango_edad", "departamento_ip", "saldo_antes_cop (bruto)",
                                             "tipo_cliente"]}
     (out / "metadata.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -249,8 +292,13 @@ def main(argv=None):
     print(f"{'Momento':34s}{'después (lote)':>16s}{'antes de autorizar':>16s}")
     print(f"{'Operaciones sin fricción':34s}{'':>16s}{esc['friccion']['operaciones_sin_friccion_pct']:>15.2f}%")
     print(f"{'Alertas a analista':34s}{base['marcadas']:>16,}{esc['solo_retener']['alertas_a_analista']:>16,}")
+    pres = report["presupuesto_desafios"]
+    print(f"{'Legítimas desafiadas (ago · sep–oct)':34s}{'':>16s}{pres['agosto_legitimas_desafiadas_pct']:>8.2f}% · "
+          f"{pres['sep_oct_legitimas_desafiadas_pct']:.2f}% (presupuesto {pres['presupuesto_pct']:.0f} %)")
     print(f"Puerta de calidad: {'APROBADA' if report['puerta_de_calidad']['aprobada'] else 'NO aprobada'} {gate}")
     print(f"Listo en {time.time() - t0:.0f} s → {out}")
+    if not config.EN_CONTENEDOR:
+        print(f"Nota: entrenado fuera del contenedor ({report['plataforma']['so']}). {AVISO_REFERENCIA}")
     return report
 
 

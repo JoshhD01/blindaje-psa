@@ -50,6 +50,8 @@ MODO_PRUEBAS = os.getenv("BLINDAJE_MODO_PRUEBAS", "0") == "1"
 # Simulador del cliente (/app/cliente y /v1/demo/*): perfiles de clientes y siembra de antecedentes en el estado.
 # Apagado por defecto: solo para demostraciones; sin la bandera las rutas responden 404.
 DEMO = os.getenv("BLINDAJE_DEMO", "0") == "1"
+# La imagen Docker es la plataforma de referencia del modelo oficial (Dockerfile la marca; D2-12)
+EN_CONTENEDOR = os.getenv("BLINDAJE_CONTENEDOR", "0") == "1"
 # Credencial de servicio (D2-10): la manda el orquestador en X-API-Key a /v1/score, /v1/eventos, /v1/lista y
 # /v1/estado/recargar. Sin ella esos endpoints responden 503 (falla cerrada). Se genera con
 #   python -c "import secrets; print(secrets.token_urlsafe(32))"

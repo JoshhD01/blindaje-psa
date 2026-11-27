@@ -26,7 +26,7 @@ Necesitas Git y Docker Desktop encendido.
 git clone https://github.com/JoshhD01/blindaje-psa.git      # privado: pide que te agreguen como colaborador
 cd blindaje-psa
 # 1. Copia aquí la carpeta Caso_de_estudio_Yuma_Pay/ que te entrega el líder
-# 2. Para presentar con las cifras oficiales: copia también models\ y policies\data.json del líder
+# 2. Para las cifras oficiales: copia también policies\data.json (umbrales reales) del líder
 copy .env.example .env
 ```
 
@@ -54,22 +54,18 @@ Cuando `preparar` diga «Listo», abre http://127.0.0.1:8000/app. Probado con un
 - Calcula el estado al 1 de septiembre si no existe.
 - Las veces siguientes no rehace nada y la API arranca en segundos.
 
-**Las cifras del pitch salen del `models/` del líder, no de entrenar en Docker.** El mismo código, con las mismas
-librerías, entrena en Linux un modelo apenas distinto al de Windows (D2-12 en `deudas.md`):
+**El modelo que entrena Docker es el oficial.** Las cifras del pitch salen de él: Docker es la plataforma de
+referencia. Con los umbrales reales, cualquier equipo con Docker obtiene el mismo modelo y las mismas cifras.
 
-| | Oficial (Windows) | Entrenado en Docker |
-|---|---|---|
-| Falsos positivos | 46,3 % | 46,8 % |
-| Alertas para analistas | 911 | 918 |
-| Legítimas desafiadas | 2,95 % | 3,01 % |
-| Puerta de calidad | aprobada | **no aprobada** (pasa el presupuesto de desafíos de 3 % por 0,01) |
-
-Todo funciona igual con el modelo de Docker; solo cambian esas cifras. Si copias el `models/` del líder,
-`preparar` lo respeta y no entrena. Para volver a entrenar a propósito:
+Windows y Linux no entrenan exactamente el mismo modelo, por el punto flotante de cada plataforma. Si entrenas en
+Windows con `python -m blindaje.train`, las cifras salen apenas distintas (por ejemplo, 46,3 % de falsos positivos en
+vez de 46,8 %). La puerta de calidad aprueba en los dos, pero esas cifras **no** son las oficiales. Para tener el
+modelo oficial aunque trabajes en Windows sin Docker para el resto:
 ```powershell
-docker compose --profile app run --rm preparar python -m blindaje.preparar --forzar
-docker compose --profile app up -d
+docker compose --profile app run --rm preparar python -m blindaje.preparar --forzar   # escribe en .\models
 ```
+Después, la API de Windows (`uvicorn ...`) carga ese modelo y decide igual que el contenedor. `/v1/salud` muestra
+dónde se entrenó el modelo cargado (`modelo_entrenado_en`).
 
 Con este camino puedes **usar** todo: secciones 4 a 6. Para **programar** (editar, correr pruebas y hacer commits)
 sigue la instalación completa de la sección 1.

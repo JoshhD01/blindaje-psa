@@ -15,9 +15,9 @@ BLINDAJE PSA califica cada operación de Yuma Pay **antes de autorizarla**, en m
 | Hoy (motor actual) | Con BLINDAJE PSA |
 |---|---|
 | Detecta hasta 15 min **después** de autorizar; el dinero ya salió | Decide **antes** de autorizar (p99 de 47 ms en el sandbox) |
-| 91,7 % de falsos positivos | **46,3 %** (meta < 60 %) |
+| 91,7 % de falsos positivos | **46,8 %** (meta < 60 %) |
 | 56,5 % del fraude detectado | **99,8 %** (493 de 494) |
-| 3.352 alertas para analistas | **911** (−73 %) |
+| 3.352 alertas para analistas | **918** (−73 %) |
 | Sin explicación de la alerta | Razones por operación (reglas + SHAP) y bitácora auditable |
 
 ---
@@ -60,13 +60,14 @@ Los eventos de sesión (inicios de sesión, registro de dispositivo, cambio de c
 
 | Decisión | Cuándo | Qué ve el cliente | Qué pasa con el dinero |
 |---|---|---|---|
-| **aprobar** | Operación coherente con su historial (94,9 % de las operaciones van sin fricción) | «Tu operación fue aprobada.» | Sale normal |
+| **aprobar** | Operación coherente con su historial (95,0 % de las operaciones van sin fricción) | «Tu operación fue aprobada.» | Sale normal |
 | **desafiar** | Riesgo moderado o una regla de toma de cuenta | «Confirma que eres tú con la biometría de la app…» | Sale solo si el cliente se autentica |
 | **retener** | Riesgo alto o SIM swap | «Detuvimos tu operación para protegerte. Tu dinero sigue en tu cuenta…» | Queda retenido; un analista lo revisa en la cola |
 | **rechazar** | Solo si el destino está en la lista restrictiva por fraude confirmado | «No pudimos enviar dinero a este destino porque fue reportado por fraude…» | No sale |
 
 `desafiar` tiene un presupuesto: como mucho el 3 % de las operaciones legítimas, para no trasladar la fricción al
-cliente (en sep–oct fue el 2,95 %). Ninguna decisión bloquea la cuenta.
+cliente. Cuenta las legítimas desafiadas por el modelo y por las reglas: en agosto, donde se fija el
+umbral, es justo el 3 %, y en sep–oct fue el 2,79 %. Ninguna decisión bloquea la cuenta.
 
 ---
 
@@ -275,6 +276,12 @@ pueden enviarle**.
 | pytest + vitest + ruff | Pruebas (Python y web) y lint |
 | GitHub Actions | CI: lint, pruebas con cobertura, compilación de la web y pruebas de las reglas Rego |
 
+### Docker: transportable y plataforma de referencia
+Un clon con el paquete del caso y `.env` corre entero con `docker compose --profile app up -d --build`: el servicio
+`preparar` entrena el modelo y calcula el estado si faltan, y la API arranca después. **El modelo oficial se entrena
+en la imagen Docker** (Python 3.13.7 y librerías con versión fija). Windows y Linux no entrenan el mismo modelo bit a
+bit, así que las cifras oficiales salen de un solo lugar, y la API en Windows carga ese mismo modelo.
+
 ### Opcionales (Docker Compose, se activan con una variable)
 | Tecnología | Se encarga de | Se activa con |
 |---|---|---|
@@ -303,10 +310,10 @@ porqué están en `deudas.md` § «Prioridad después del MVP».
 - **Datos sintéticos:** las modalidades del caso son muy separables (PR-AUC de validación 0,98). Con datos reales los
   números bajarán; el piloto en sombra recalibra los umbrales.
 - **Fraude enriquecido:** la muestra trae 1,41 % de fraude frente a ~0,01 % real. Escalado frente al motor actual,
-  se proyectan ~1.090 alertas al día frente a 4.000.
+  se proyectan ~1.095 alertas al día frente a 4.000.
 - **`desafiar` simulado:** el sandbox cuenta el `desafiar` como detectado. En el simulador se ve la biometría, pero
   su resultado todavía no vuelve a la API (passkeys, paso 3 del orden de arriba).
-- **Equidad:** ningún rango de edad queda marcado. Cauca sí (17 legítimas retenidas frente a ~9 esperadas), por
+- **Equidad:** ningún rango de edad queda marcado. Cauca sí (19 legítimas retenidas frente a ~8,5 esperadas), por
   cuentas más nuevas y montos más altos, no por variables de región, que el modelo no usa. Queda en vigilancia.
 - **Reglas:** en validación no suman detección sobre el modelo. Se mantienen como red de seguridad y control
   auditable.

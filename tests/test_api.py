@@ -98,7 +98,8 @@ def test_lista_y_salud(falso):
         assert r.status_code == 422 and "no entra" in r.json()["detail"]
     s = falso.get("/v1/salud").json()
     assert s == {"estado": "ok", "version_modelo": "falso-1", "estado_vivo": "memory",
-                 "reglas": "python:prueba", "bitacora_descartadas": 0, "credencial_servicio": True}
+                 "reglas": "python:prueba", "bitacora_descartadas": 0, "credencial_servicio": True,
+                 "modelo_entrenado_en": None}
 
 
 def test_recargar_no_existe_fuera_del_modo_pruebas(falso, monkeypatch):

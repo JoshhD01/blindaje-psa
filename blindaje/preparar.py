@@ -66,10 +66,10 @@ def main(argv: list[str] | None = None) -> int:
 
     motivo = "--forzar" if args.forzar else motivo_para_entrenar()
     if motivo:
-        print(f"[preparar] Entrenando el modelo ({motivo})…\n"
-              "  Para las cifras oficiales del pitch, copia models/ del líder en vez de entrenar aquí: en Linux "
-              "(Docker) el entrenamiento no da exactamente el mismo modelo que en Windows (D2-12).", flush=True)
         from blindaje import train
+        donde = ("en el contenedor: es el modelo oficial" if config.EN_CONTENEDOR
+                 else f"fuera del contenedor, solo para desarrollo. {train.AVISO_REFERENCIA}")
+        print(f"[preparar] Entrenando el modelo ({motivo}), {donde}", flush=True)
         train.main([])
     else:
         print("[preparar] Modelo listo en models/")

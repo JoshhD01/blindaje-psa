@@ -101,7 +101,8 @@ python -m blindaje.train        # ~30 s
 ```
 1. Entrenamiento may–jul. Isolation Forest aporta un puntaje de anomalía.
 2. XGBoost: número de árboles elegido con julio y reentrenado con may–jul.
-3. Agosto: calibración isotónica y umbrales. RETENER = máximo fraude detectado con precisión ≥ 55 %; DESAFIAR = la franja siguiente hasta el 3 % de las operaciones (`--target-precision`, `--challenge-budget`).
+3. Agosto: calibración isotónica y umbrales. RETENER = máximo fraude detectado con precisión ≥ 55 %; DESAFIAR = la franja siguiente hasta que las **legítimas desafiadas, por el modelo o por una regla, lleguen al 3 % de las legítimas** (`--target-precision`, `--challenge-budget`). Es la misma medida de la puerta de calidad en sep–oct, así que agosto la cumple por construcción y sep–oct queda con margen (D2-12).
+6. **El modelo oficial se entrena en Docker**, la plataforma de referencia: `docker compose --profile app run --rm preparar python -m blindaje.preparar --forzar`, que escribe en `./models` también en Windows. Windows y Linux no dan el mismo modelo bit a bit (punto flotante de cada plataforma). Entrenar en Windows sirve para desarrollar, pero no da las cifras oficiales. `metadata.json["plataforma"]` y `/v1/salud` (`modelo_entrenado_en`) dicen dónde se entrenó.
 4. Septiembre–octubre (nunca visto): comparación con el motor actual en la misma ventana → `models/report.json`, que incluye la puerta de calidad, el detalle por modalidad, la fricción, la auditoría de equidad y la proyección a la prevalencia real.
 5. Agosto puntuado → `models/simulacion_agosto.pkl`, que usa la administración para simular cambios de reglas y umbrales (Paso H). Solo lo escribe este paso: si `models/` viene de otro equipo o es anterior a la rama `admin`, hay que reentrenar.
 
@@ -189,7 +190,7 @@ docker compose up -d
 docker compose run --rm opa test /policies -v    # PASS 9/9  (en Git Bash: anteponer MSYS_NO_PATHCONV=1)
 ```
 
-**La aplicación en contenedores** (perfiles). Solo piden `Caso_de_estudio_Yuma_Pay/` y `.env` con `BLINDAJE_API_KEY`: el servicio `preparar` (`python -m blindaje.preparar`) copia los umbrales de ejemplo si falta `policies/data.json`, entrena si el modelo falta o no coincide con `features.py` y calcula el estado si falta, y la API arranca cuando termina. Con los umbrales de ejemplo las métricas no son las oficiales. Los datos del caso, el modelo y el estado se montan desde el equipo y nunca entran a la imagen; se montan carpetas, no archivos sueltos:
+**La aplicación en contenedores** (perfiles). Solo piden `Caso_de_estudio_Yuma_Pay/` y `.env` con `BLINDAJE_API_KEY`: el servicio `preparar` (`python -m blindaje.preparar`) copia los umbrales de ejemplo si falta `policies/data.json`, entrena si el modelo falta o no coincide con `features.py` y calcula el estado si falta, y la API arranca cuando termina. Lo que entrena el contenedor es el modelo oficial (Paso C, punto 6); con los umbrales de ejemplo las métricas no son las oficiales. Los datos del caso, el modelo y el estado se montan desde el equipo y nunca entran a la imagen; se montan carpetas, no archivos sueltos:
 
 ```powershell
 docker compose --profile app up -d --build                                    # API :8000 con la web en /app
@@ -223,16 +224,16 @@ locust -f loadtest\locustfile.py --host http://127.0.0.1:8000 --headless -u 150 
 
 ## 5. Resultados (septiembre–octubre, nunca vistos por el modelo)
 
-Medido por el **sandbox oficial** (`models/sandbox_metrics.json`, 41.575 operaciones decididas una a una por HTTP). El reporte offline (`models/report.json`) da exactamente las mismas decisiones: 39.447 aprobar, 1.217 desafiar, 763 retener y 148 rechazar.
+Modelo oficial entrenado en Docker (Paso C, punto 6), con el presupuesto de desafíos sobre las legítimas (D2-12). `models/report.json` (offline, 41.575 operaciones): 39.504 aprobar, 1.153 desafiar, 770 retener y 148 rechazar. **Pendiente:** volver a correr el sandbox oficial (`models/sandbox_metrics.json`) con este modelo; la latencia de abajo es de la medición anterior.
 
 | Indicador (sep–oct) | Motor actual | BLINDAJE PSA |
 |---|---|---|
-| Falsos positivos | 91,7 % | **46,3 %** (meta < 60 %) |
+| Falsos positivos | 91,7 % | **46,8 %** (meta < 60 %) |
 | Fraude detectado | 56,5 % | **99,8 %** (493 de 494) |
 | Monto de fraude protegido | 80,1 % alertado (71,5 % sin contar la segunda salida de las mulas) | **99,98 %** |
 | Momento de la decisión | hasta 15 min **después** de autorizar | **antes** de autorizar |
-| Alertas para analistas | 3.352 | **911** (−73 %) |
-| Operaciones sin fricción | — | 94,9 % (2,95 % de las legítimas con desafío; 1,03 % retenidas) |
+| Alertas para analistas | 3.352 | **918** (−73 %) |
+| Operaciones sin fricción | — | 95,0 % (2,79 % de las legítimas con desafío, presupuesto 3 %; 1,05 % retenidas) |
 | Latencia en el sandbox | — | p50 14 ms · p99 47 ms |
 | Por modalidad (detectado) | toma de cuenta 58,6 · SIM swap 86,0 · ingeniería social 12,7 · QR 30,0 · mula 86,1 | 100 · 100 · 98,7 · 100 · 100 |
 
@@ -241,8 +242,8 @@ Medido por el **sandbox oficial** (`models/sandbox_metrics.json`, 41.575 operaci
 
 **Lectura honesta para el jurado:**
 - Los datos del caso son sintéticos y sus modalidades son muy separables. El PR-AUC de validación es 0,98, así que con datos reales los números serán más bajos.
-- La muestra trae 1,41 % de fraude frente a ~0,01 % real, y también está enriquecida en operaciones legítimas riesgosas. Escalando frente al motor actual se proyectan **~1.090 alertas al día frente a 4.000**. La tasa cruda de legítimas retenidas no se puede extrapolar a producción; el piloto en sombra (Fase 2) recalibra los umbrales.
-- Equidad: ningún rango de edad queda marcado. **Cauca** queda marcado (17 legítimas retenidas frente a ~9 esperadas, p < 0,01), por cuentas más nuevas y montos más altos, no por variables de región. Queda en vigilancia (`deudas.md`).
+- La muestra trae 1,41 % de fraude frente a ~0,01 % real, y también está enriquecida en operaciones legítimas riesgosas. Escalando frente al motor actual se proyectan **~1.095 alertas al día frente a 4.000**. La tasa cruda de legítimas retenidas no se puede extrapolar a producción; el piloto en sombra (Fase 2) recalibra los umbrales.
+- Equidad: ningún rango de edad queda marcado. **Cauca** queda marcado (19 legítimas retenidas frente a ~8,5 esperadas, p < 0,01), por cuentas más nuevas y montos más altos, no por variables de región. Queda en vigilancia (`deudas.md`).
 - Las reglas duras no agregan detección sobre el modelo en validación. Se mantienen como red de seguridad y como control auditable.
 
 ---

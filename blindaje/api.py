@@ -234,7 +234,9 @@ def recargar(clave: str | None = Header(default=None, alias=config.CABECERA_API_
 def salud():
     return {"estado": "ok", "version_modelo": engine.scorer.version, "estado_vivo": engine.store.backend,
             "reglas": engine.rules.version, "bitacora_descartadas": engine.audit.dropped if engine.audit else 0,
-            "credencial_servicio": bool(config.API_KEY)}
+            "credencial_servicio": bool(config.API_KEY),
+            # Las cifras oficiales son las del modelo entrenado en el contenedor (D2-12)
+            "modelo_entrenado_en": getattr(engine.scorer, "meta", {}).get("plataforma")}
 
 
 @app.get("/metrics")

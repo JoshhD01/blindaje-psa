@@ -24,6 +24,58 @@ def test_umbrales_no_cortan_empates():
     assert thr["retener"] == 0.9                      # 0,5 tiene empates con precisión < 90 %: no se corta ahí
 
 
+# ───────────── presupuesto de desafíos (D2-12): la misma medida que la puerta de calidad ─────────────
+
+def desafiadas_legitimas(raw, y, rank, thr):
+    """Lo que mide la puerta: legítimas cuya decisión final (modelo + reglas, gana la más estricta) es desafiar."""
+    nivel = np.where(raw >= thr["retener"], 2, np.where(raw >= thr["desafiar"], 1, 0))
+    return int(((np.maximum(nivel, rank) == 1) & (y == 0)).sum())
+
+
+def test_el_presupuesto_cuenta_solo_legitimas():
+    # 1 fraude retenido arriba; 20 legítimas y 5 fraudes debajo. Presupuesto 10 % de 20 legítimas = 2
+    raw = np.r_[0.99, np.linspace(0.5, 0.01, 25)]
+    y = np.r_[1, [0, 1] * 5, np.zeros(15, int)]
+    thr = pick_thresholds(raw, y, target_precision=0.9, budget=0.1)
+    assert thr["retener"] == 0.99
+    assert desafiadas_legitimas(raw, y, np.zeros_like(y), thr) == 2      # los fraudes de la franja no gastan cupo
+
+
+def test_los_desafios_de_las_reglas_gastan_presupuesto():
+    raw = np.r_[0.99, np.linspace(0.5, 0.01, 20)]
+    y = np.r_[1, np.zeros(20, int)]
+    rank = np.zeros(21, int)
+    rank[[15, 16, 17]] = 1                       # 3 legítimas que una regla desafía igual
+    thr = pick_thresholds(raw, y, target_precision=0.9, budget=0.2, rule_rank=rank)   # tope 4 de 20
+    assert desafiadas_legitimas(raw, y, rank, thr) == 4                  # 3 de las reglas + 1 del modelo
+    sin_reglas = pick_thresholds(raw, y, target_precision=0.9, budget=0.2)
+    assert sin_reglas["desafiar"] < thr["desafiar"]                      # sin contarlas, el modelo desafiaría más
+
+
+def test_si_las_reglas_llenan_el_presupuesto_el_modelo_no_desafia():
+    raw = np.r_[0.99, np.linspace(0.5, 0.01, 10)]
+    y = np.r_[1, np.zeros(10, int)]
+    rank = np.r_[0, np.ones(3, int), np.zeros(7, int)]
+    thr = pick_thresholds(raw, y, target_precision=0.9, budget=0.2, rule_rank=rank)   # tope 2, las reglas ya 3
+    assert thr["desafiar"] == thr["retener"]
+
+
+def test_un_empate_en_el_corte_no_pasa_el_tope():
+    raw = np.array([0.99, 0.6, 0.5, 0.5, 0.5, 0.2, 0.1, 0.1, 0.05, 0.01, 0.01])
+    y = np.r_[1, np.zeros(10, int)]
+    thr = pick_thresholds(raw, y, target_precision=0.9, budget=0.2)       # tope 2: el 0,5 triple no cabe
+    assert thr["desafiar"] == 0.6
+    assert desafiadas_legitimas(raw, y, np.zeros_like(y), thr) == 1
+
+
+def test_las_retenidas_por_una_regla_no_gastan_presupuesto():
+    raw = np.r_[0.99, np.linspace(0.5, 0.01, 10)]
+    y = np.r_[1, np.zeros(10, int)]
+    rank = np.r_[0, 2, 2, np.zeros(8, int)]       # las dos más altas las retiene una regla
+    thr = pick_thresholds(raw, y, target_precision=0.9, budget=0.2, rule_rank=rank)
+    assert desafiadas_legitimas(raw, y, rank, thr) == 2
+
+
 def test_niveles_del_modelo():
     thr = {"retener": 0.5, "desafiar": 0.1}
     assert list(model_levels(np.array([0.05, 0.1, 0.49, 0.5, 0.9]), thr)) == [
