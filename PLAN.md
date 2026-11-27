@@ -144,7 +144,7 @@ cd web; npm ci; npm run build     # una vez; FastAPI la sirve en http://127.0.0.
 npm run dev                       # desarrollo con recarga: http://127.0.0.1:5173/app (las llamadas /v1 van a la API)
 ```
 Web en React + Vite + Tailwind (tema Wayfind de Hallmark, Chivo Mono, claro y oscuro) sobre los endpoints `/v1/analista/*` (`blindaje/api_analistas.py`, consultas en `blindaje/bitacora.py`, lógica de la cola en `blindaje/cola.py`):
-- **Inicio:** casos pendientes y monto en riesgo, los 5 más urgentes, el **embudo de decisiones** (operaciones → aprobadas → desafiadas → detenidas → revisadas, frente a las alertas del motor actual), detenidas y latencia p99 por día, desempeño frente al motor actual y por qué se detienen los casos.
+- **Inicio:** casos pendientes y monto en riesgo, los 5 más urgentes, el **embudo de decisiones** (operaciones → aprobadas → desafiadas → detenidas → revisadas, frente a las alertas del motor actual), detenidas y latencia p99 por día y por qué se detienen los casos (la comparación oficial frente al motor actual está en Administración → Modelo).
 - **Cola de revisión:** tarjetas de conteo que filtran (todos, retenidas, rechazadas), filtros por texto, tipo, origen y monto (guardados en la URL), orden por riesgo × monto.
 - **Detalle del caso:** decisión final, lo que decía el modelo, probabilidad y quién la detuvo; razones, reglas con su precisión en validación, contribuciones SHAP con el valor de cada variable y todas las variables por grupo. El panel de decisión libera, confirma fraude (el destino entra a la lista restrictiva solo si es una cuenta o un comercio) o bloquea la cuenta con la confirmación del analista.
 - **Revisados** y **Guía del analista** (decisiones, orígenes, prioridad, reglas sin umbrales y variables).
