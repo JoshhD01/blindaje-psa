@@ -25,3 +25,6 @@ Caso_de_estudio_Yuma_Pay/
 # Herramientas locales de diseño (tasteskill) y material del reto en imágenes
 .taste-skill/
 docs/*.jpeg
+
+# Registro y sal de la revisión de diseño de Hallmark (local)
+.hallmark/
