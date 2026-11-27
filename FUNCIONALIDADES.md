@@ -14,7 +14,7 @@ BLINDAJE PSA califica cada operación de Yuma Pay **antes de autorizarla**, en m
 
 | Hoy (motor actual) | Con BLINDAJE PSA |
 |---|---|
-| Detecta hasta 15 min **después** de autorizar; el dinero ya salió | Decide **antes** de autorizar (p99 de 33 ms en el sandbox) |
+| Detecta hasta 15 min **después** de autorizar; el dinero ya salió | Decide **antes** de autorizar (p99 de 12 ms en el sandbox, todo en Docker) |
 | 91,7 % de falsos positivos | **46,8 %** (meta < 60 %) |
 | 56,5 % del fraude detectado | **99,8 %** (493 de 494) |
 | 3.352 alertas para analistas | **918** (−73 %) |

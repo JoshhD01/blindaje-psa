@@ -234,7 +234,7 @@ Modelo oficial entrenado en Docker (Paso C, punto 6), con el presupuesto de desa
 | Momento de la decisión | hasta 15 min **después** de autorizar | **antes** de autorizar |
 | Alertas para analistas | 3.352 | **918** (−73 %) |
 | Operaciones sin fricción | — | 95,0 % (2,79 % de las legítimas con desafío, presupuesto 3 %; 1,05 % retenidas) |
-| Latencia en el sandbox | — | p50 14 ms · p99 33 ms (la API sola: p50 1,9 ms · p99 5,9 ms) |
+| Latencia en el sandbox | — | Docker (referencia): p50 5,1 ms · p99 11,9 ms (la API sola: p50 0,74 · p99 2,02). Windows: p50 14 ms · p99 33 ms |
 | Por modalidad (detectado) | toma de cuenta 58,6 · SIM swap 86,0 · ingeniería social 12,7 · QR 30,0 · mula 86,1 | 100 · 100 · 98,7 · 100 · 100 |
 
 **Carga** (`python -m loadtest.carga_abierta --tps 150 --segundos 60`, un solo proceso, estado en memoria): 150,0 TPS sostenidos, 0 fallas, p50 3 ms, p99 39 ms, ninguna sobre 300 ms. Al doble del pico (≈286 TPS): 0 fallas y p99 de 282 ms. En lazo cerrado la API rinde ~550 operaciones/s.
