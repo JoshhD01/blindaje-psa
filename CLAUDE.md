@@ -73,6 +73,11 @@ Invariantes que cruzan archivos:
   futuro y la paridad entrenamiento ↔ línea. Agregar o cambiar una variable obliga a reentrenar (`Scorer` valida que
   `metadata.json["features"] == MODEL_FEATURES`). Variables prohibidas por no discriminación: departamento, edad,
   departamento de la IP en bruto, saldo en bruto, tipo de cliente.
+- **Degradación (D2-11):** si `engine.score` no puede calificar (estado, modelo o reglas lanzan), responde con
+  `blindaje/degradacion.py` (solo campos de la operación; `degradada=true`, `nivel_modelo="sin_modelo"`,
+  `version_reglas="degradacion-1"`), sin escribir el estado y liberando la reserva de idempotencia. `FechaFutura` y
+  `OperacionRepetida` siguen siendo 422/409. `/v1/eventos` con el estado caído es 503 (reintentar). Contrato del
+  orquestador en `PLAN.md` (Paso E); alertas en `infra/prometheus-alertas.yml`.
 - **Reglas duras en dos lenguajes:** `blindaje/rules.py::evaluate_rules` ≡ `policies/blindaje.rego` (mismo contrato
   `{"txn", "f"}` → `{"acciones"}`). Una regla nueva va en ambos, en `USED_FEATURES`, en `RULE_TEXT`, en
   `config/opa-data.example.json` (+ `policies/data.json` local), en `tests/test_rules_decision.py` y en

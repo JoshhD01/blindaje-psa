@@ -126,10 +126,29 @@ Antes, una vez: `BLINDAJE_API_KEY` en `.env` (`python -c "import secrets; print(
 credencial del orquestador en `X-API-Key`; el puente, `probar_casos.py`, la carga y `requests.http` la leen de ahí.
 Sin ella `/v1/score`, `/v1/eventos` y `/v1/lista` responden 503.
 - Docs: http://127.0.0.1:8000/docs · Ejemplos: `requests.http` (extensión REST Client).
-- Respuesta: `decision`, `nivel_modelo` (lo que decidía el modelo solo), `puntaje`, `razones` (hasta 3, en español), `reglas_activadas`, `mensaje_cliente`, `version_modelo`, `version_reglas`, `reglas_ok` y `latencia_ms`.
+- Respuesta: `decision`, `nivel_modelo` (lo que decidía el modelo solo), `puntaje`, `razones` (hasta 3, en español), `reglas_activadas`, `mensaje_cliente`, `version_modelo`, `version_reglas`, `reglas_ok`, `latencia_ms`, `repetida` y `degradada`.
 - Cada decisión queda en la bitácora (`data/blindaje.db`) con `nivel_modelo`, variables, contribuciones SHAP y versiones, escrita en segundo plano. Una bitácora anterior se migra sola al arrancar.
 - `POST /v1/estado/recargar` solo existe con `BLINDAJE_MODO_PRUEBAS=1` (la configuración "4. API" de VS Code ya la trae); sin la bandera responde 404.
 - La API **nunca bloquea cuentas**.
+
+**Contrato de falla para el orquestador (D2-11).** Ninguna respuesta autoriza en silencio:
+
+| Respuesta de `/v1/score` | Qué significa | Qué hace el orquestador |
+|---|---|---|
+| 200 | Decisión del motor | La aplica |
+| 200 con `degradada: true` | El estado, el modelo o las reglas fallaron; decidió `blindaje/degradacion.py` con los campos de la operación (`version_reglas: degradacion-1`, `nivel_modelo: sin_modelo`) | La aplica igual. Retener y desafiar se cumplen como siempre. No escribe estado: un reintento posterior con el mismo id califica de verdad |
+| 200 con `repetida: true` | Ese id ya se calificó | Aplica la decisión guardada |
+| 401 / 503 por credencial | `X-API-Key` falta o no coincide, o la API no tiene `BLINDAJE_API_KEY` | Error de configuración: **desafiar** y alertar |
+| 409 | El mismo id llegó con otro contenido, o la misma operación se está calificando en paralelo | Otro contenido: **retener** y revisar (posible manipulación). En paralelo: reintentar en unos milisegundos, que devuelve la decisión guardada |
+| 422 | Esquema inválido o fecha futura | Corregir la operación; no se autoriza |
+| Tiempo agotado (> 300 ms), 5xx o sin conexión | La API no respondió | **Desafiar** y reintentar con el mismo `id_transaccion` (idempotente) |
+
+`/v1/eventos` responde 503 si el estado falla: se reintenta con los mismos `id_evento` (los aplicados no se repiten).
+La política de degradación, medida solo en agosto y sin estado, detecta 85,6 % del fraude (93,8 % del monto) con
+41,6 % de falsos positivos y desafía al 11 % de las legítimas mientras dura la falla; el monto alto es
+`BLINDAJE_DEGRADACION_MONTO`. Alertas en Prometheus (`infra/prometheus-alertas.yml`, http://127.0.0.1:9090/alerts):
+decisiones degradadas, bitácora con filas perdidas (`blindaje_bitacora_descartadas`), eventos fallidos, reglas en
+respaldo o sin evaluar, y p99 > 300 ms.
 
 ### Paso F — Sandbox oficial (todo el equipo)
 ```powershell

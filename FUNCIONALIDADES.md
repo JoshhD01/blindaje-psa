@@ -226,9 +226,23 @@ Toda acción queda en `auditoria_admin`. Dónde: `blindaje/api_admin.py`, `blind
 
 ### 4.14 Vigilancia
 - **Qué hace:** expone la latencia, las decisiones por tipo, las reglas que fallaron o corrieron en respaldo, los
-  eventos aplicados y las operaciones repetidas.
-- **Tecnología:** Prometheus (`/metrics`) y **Grafana**, con el tablero «Operación» por instancia.
-- **Dónde:** `infra/prometheus.yml`, `infra/grafana/`.
+  eventos aplicados y las operaciones repetidas. Seis alertas: decisiones degradadas, bitácora con filas perdidas,
+  eventos no aplicados, reglas sin evaluar o en respaldo, y p99 > 300 ms.
+- **Tecnología:** Prometheus (`/metrics`, reglas de alerta en http://127.0.0.1:9090/alerts) y **Grafana**, con el
+  tablero «Operación» por instancia.
+- **Dónde:** `infra/prometheus.yml`, `infra/prometheus-alertas.yml`, `infra/grafana/`.
+
+### 4.15 Si el motor falla: decisión de degradación
+- **Qué hace:** si se cae el estado vivo (Valkey), el modelo o las reglas, `/v1/score` no responde un error sin
+  instrucción: responde 200 con `degradada: true` y una decisión hecha solo con los campos de la operación. Retiene
+  las combinaciones fuertes (destino nuevo con cambio de SIM, de clave o dispositivo nuevo), desafía las señales
+  sueltas o los montos altos, y aprueba el resto. No escribe el estado; la decisión queda en la bitácora y las
+  detenidas llegan a la cola.
+- **Cuánto protege:** medida solo en agosto y sin historial, detecta 85,6 % del fraude (93,8 % del monto) con 41,6 %
+  de falsos positivos. Es mejor que el motor actual, mientras dura la falla.
+- **Contrato:** qué hace el orquestador con cada respuesta (200, degradada, 401/503, 409, 422, tiempo agotado) en
+  `PLAN.md`, Paso E. Nunca se autoriza en silencio.
+- **Dónde:** `blindaje/degradacion.py`, `blindaje/engine.py`.
 
 ### 4.15 Evidencia para el jurado
 | Qué | Cómo | Resultado |
