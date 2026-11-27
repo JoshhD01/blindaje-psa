@@ -19,7 +19,8 @@ export function PillEtiqueta({ e, bloqueo }: { e: Etiqueta; bloqueo?: boolean })
 }
 
 export function nombreDecision(d: Decision | null): string {
-  return d ? NOMBRE_DECISION[d] : "sin dato";
+  // «sin_modelo»: el motor no estaba disponible y decidió la política de degradación (D2-11)
+  return d ? (NOMBRE_DECISION[d] ?? "no calificó (respaldo)") : "sin dato";
 }
 
 /** Una explicación corta al lado de un concepto: se abre con clic o con el teclado, se cierra con Escape. */

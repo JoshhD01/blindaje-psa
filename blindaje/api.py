@@ -2,7 +2,8 @@
 
     uvicorn blindaje.api:app --port 8000
 
-POST /v1/score     transacción (esquema Transaccion del sandbox) → decisión con puntaje y razones
+POST /v1/score     transacción (esquema Transaccion del sandbox) → decisión con puntaje y razones. Si el motor no
+                   puede calificar responde igual 200 con degradada=true (D2-11; contrato en PLAN.md, Paso E)
                    /v1/score, /v1/eventos, /v1/lista y /v1/estado/recargar piden X-API-Key (BLINDAJE_API_KEY);
                    cada id_transaccion / id_evento se aplica una sola vez (D2-10)
 POST /v1/eventos   eventos de sesión y dispositivo (uno o lista) → actualizan el estado vivo
@@ -22,7 +23,7 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.responses import FileResponse
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 from pydantic import BaseModel, Field
 
 from blindaje import config
@@ -46,6 +47,11 @@ RULE_FAIL = Counter("blindaje_reglas_fallidas_total", "Decisiones tomadas sin re
 RULE_BACKUP = Counter("blindaje_reglas_respaldo_total", "Decisiones con las reglas en Python porque OPA no respondió")
 EVENTS = Counter("blindaje_eventos_total", "Eventos de sesión aplicados al estado")
 REPEATED = Counter("blindaje_repetidas_total", "Operaciones y eventos que ya habían llegado (no se aplican otra vez)")
+DEGRADED = Counter("blindaje_degradadas_total", "Decisiones de degradación: el motor no pudo calificar (D2-11)",
+                   ["decision"])
+EVENT_FAIL = Counter("blindaje_eventos_fallidos_total", "Lotes de eventos que no se aplicaron (503, reintentar)")
+AUDIT_DROPPED = Gauge("blindaje_bitacora_descartadas", "Filas de la bitácora perdidas: cola llena o error al escribir")
+AUDIT_DROPPED.set_function(lambda: engine.audit.dropped if engine is not None and engine.audit else 0)
 
 
 class Transaccion(BaseModel):
@@ -92,6 +98,7 @@ class Decision(BaseModel):
     reglas_ok: bool
     latencia_ms: float
     repetida: bool = False      # la misma operación ya había llegado: es la decisión guardada (D2-10)
+    degradada: bool = False     # el motor no pudo calificar: decisión de respaldo (D2-11, blindaje/degradacion.py)
 
 
 class Lista(BaseModel):
@@ -163,6 +170,8 @@ def _calificar(t: Transaccion) -> dict:
     if out["repetida"]:                     # ya contada: ni latencia ni decisión otra vez
         REPEATED.inc()
         return out
+    if out.get("degradada"):
+        DEGRADED.labels(out["decision"]).inc()
     LAT.observe(time.perf_counter() - t0)
     DEC.labels(out["decision"]).inc()
     if not out["reglas_ok"]:
@@ -199,6 +208,10 @@ async def eventos(evs: Evento | list[Evento]):
         raise HTTPException(422, str(e)) from None
     except OperacionRepetida as e:
         raise HTTPException(409, str(e)) from None
+    except Exception as e:  # noqa: BLE001 — estado caído (D2-11): el orquestador reintenta con los mismos id_evento
+        EVENT_FAIL.inc()
+        raise HTTPException(503, f"No se pudo aplicar el evento ({type(e).__name__}); reintentar con el mismo "
+                                 f"id_evento: los ya aplicados ({aplicados}) no se repiten") from None
     EVENTS.inc(aplicados)
     REPEATED.inc(len(lst) - aplicados)
     return {"aplicados": aplicados, "repetidos": len(lst) - aplicados}

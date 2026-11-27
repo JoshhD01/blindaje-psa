@@ -61,7 +61,9 @@ services:
   prometheus:
     image: prom/prometheus:v2.55.1
     ports: ["127.0.0.1:9090:9090"]
-    volumes: ["./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    volumes:
+      - ./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus-alertas.yml:/etc/prometheus/alertas.yml:ro   # D2-11
     extra_hosts: ["host.docker.internal:host-gateway"]
 
   grafana:

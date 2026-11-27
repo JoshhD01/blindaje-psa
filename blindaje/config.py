@@ -63,6 +63,8 @@ CABECERA_API_KEY = "X-API-Key"
 MAX_ADELANTO_S = float(os.getenv("BLINDAJE_MAX_ADELANTO_S", str(7 * 86_400 if DEMO else 300)))
 # Cuánto se recuerda cada id_transaccion / id_evento ya aplicado (idempotencia)
 IDEM_TTL_S = int(os.getenv("BLINDAJE_IDEM_TTL_S", str(8 * 86_400)))
+# Decisión de degradación (D2-11, blindaje/degradacion.py): desde este monto se desafía cuando el motor no responde
+DEGRADACION_MONTO = int(os.getenv("BLINDAJE_DEGRADACION_MONTO", "500000"))
 
 
 def cabeceras_servicio() -> dict[str, str]:

@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import time
 from datetime import datetime
 from pathlib import Path
 
-from blindaje import config
+from blindaje import config, degradacion
 from blindaje.datos import account_opening, load_clientes
 from blindaje.datos import epoch_of as epoch
 from blindaje.decision import combine
@@ -23,6 +24,7 @@ from blindaje.state import MemoryStore, make_store
 
 SNAPSHOT = config.SNAPSHOT_PATH
 FORMATO = "%Y-%m-%d %H:%M:%S"
+log = logging.getLogger("blindaje.engine")
 
 
 class OperacionRepetida(ValueError):
@@ -70,8 +72,12 @@ class BlindajeEngine:
         """
         ts = epoch(txn["fecha_hora"])
         revisar_fecha(ts)
+        t0 = time.perf_counter()
         clave, huella = f"t:{txn['id_transaccion']}", huella_de(txn)
-        previa = self.store.reservar(clave, huella)
+        try:
+            previa = self.store.reservar(clave, huella)
+        except Exception as e:              # sin estado vivo no hay idempotencia ni variables (D2-11)
+            return self._degradada(txn, t0, "reservar", e)
         if previa is not None:
             if previa["h"] != huella:
                 raise OperacionRepetida(f"La operación {txn['id_transaccion']} ya llegó con otro contenido")
@@ -80,10 +86,33 @@ class BlindajeEngine:
             return {**previa["r"], "repetida": True}
         try:
             out = self._calificar(txn, ts)
-        except Exception:
-            self.store.liberar(clave)       # que un reintento pueda calificarla
-            raise
-        self.store.recordar(clave, huella, out)
+        except Exception as e:
+            try:
+                self.store.liberar(clave)   # que un reintento, con el motor sano, la califique de verdad
+            except Exception as e2:  # noqa: BLE001 — Valkey caído: la reserva vence sola (IDEM_TTL_S)
+                log.warning("no se pudo liberar %s: %s", clave, e2)
+            return self._degradada(txn, t0, "calificar", e)
+        try:
+            self.store.recordar(clave, huella, out)
+        except Exception as e:  # noqa: BLE001 — la decisión ya está tomada y el estado actualizado
+            log.warning("no se pudo recordar %s: %s", clave, e)
+        return {**out, "repetida": False}
+
+    def _degradada(self, txn: dict, t0: float, paso: str, error: Exception) -> dict:
+        """Decisión con los campos de la operación (blindaje/degradacion.py), sin tocar el estado. Va a la bitácora
+        si esta funciona, para que los analistas revisen las detenidas."""
+        log.error("motor no disponible en %s (%s: %s): decisión de degradación para %s",
+                  paso, type(error).__name__, error, txn.get("id_transaccion"))
+        out = degradacion.respuesta(txn, self.scorer.version, round(1000 * (time.perf_counter() - t0), 2))
+        if self.audit is not None:
+            self.audit.record({
+                **{k: txn[k] for k in ("id_transaccion", "fecha_hora", "id_cliente", "id_destino", "tipo_operacion",
+                                       "monto_cop")},
+                "decision": out["decision"], "nivel_modelo": out["nivel_modelo"], "puntaje": out["puntaje"],
+                "razones": out["razones"], "reglas": out["reglas_activadas"], "version_modelo": out["version_modelo"],
+                "version_reglas": out["version_reglas"], "reglas_ok": False, "latencia_ms": out["latencia_ms"],
+                "xa": None, "contrib": None,
+            })
         return {**out, "repetida": False}
 
     def _calificar(self, txn: dict, ts: int) -> dict:

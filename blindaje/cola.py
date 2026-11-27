@@ -66,7 +66,7 @@ def origen(decision: str, nivel_modelo: str | None, reglas: list[str]) -> str:
     - "modelo y reglas": el modelo ya la detenía y además se activaron reglas (aunque una regla la haya subido
       de retener a rechazar: detenerla no dependió de la regla).
     """
-    if _sin_dato(nivel_modelo):
+    if _sin_dato(nivel_modelo) or nivel_modelo not in ORDEN:   # «sin_modelo»: decisión de degradación (D2-11)
         # Bitácoras anteriores a D1-04: sin reglas la decisión es del modelo; con reglas no se puede saber.
         return "reglas (registro sin nivel)" if reglas else "modelo"
     modelo_detenia = ORDEN[nivel_modelo] >= ORDEN["retener"]

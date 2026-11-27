@@ -174,6 +174,21 @@ def test_errores_del_motor_como_codigos_http(falso, monkeypatch):
     assert falso.post("/v1/score", json=OPERACION).status_code == 422
     monkeypatch.setattr(api.engine, "event", falla(OperacionRepetida))
     assert falso.post("/v1/eventos", json=PROTEGIDOS[1][1]).status_code == 409
+    monkeypatch.setattr(api.engine, "event", falla(ConnectionError))      # D2-11: estado caído → reintentar
+    r = falso.post("/v1/eventos", json=PROTEGIDOS[1][1])
+    assert r.status_code == 503 and "reintentar" in r.json()["detail"]
+    assert "blindaje_eventos_fallidos_total 1.0" in falso.get("/metrics").text
+
+
+def test_decision_degradada_se_cuenta(falso, monkeypatch):
+    from blindaje import degradacion
+
+    monkeypatch.setattr(api.engine, "score", lambda t: {**degradacion.respuesta(t, "falso-1", 0.2), "repetida": False})
+    d = falso.post("/v1/score", json=dict(OPERACION, id_transaccion="T-DEG-API")).json()
+    assert d["degradada"] is True and d["decision"] == "aprobar"
+    m = falso.get("/metrics").text
+    assert 'blindaje_degradadas_total{decision="aprobar"}' in m
+    assert "blindaje_bitacora_descartadas " in m
 
 
 # ───────────── con el modelo real (local: necesita models/ y los datos del caso) ─────────────

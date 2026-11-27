@@ -138,7 +138,7 @@ class AuditLog:
         self.sink = sink or make_sink()
         self.contrib_fn = contrib_fn     # Scorer.contribs: SHAP en lote para filas que llegan sin contribuciones
         self.q: queue.Queue = queue.Queue(maxsize=capacidad)
-        self.dropped = 0
+        self.dropped = 0                 # filas perdidas (cola llena o error al escribir): métrica y alerta
         self._stop = threading.Event()
         self.t = threading.Thread(target=self._run, name="audit-writer", daemon=True)
         self.t.start()
@@ -190,6 +190,7 @@ class AuditLog:
                 self.sink.write(con, self._prepare(batch))
             except Exception as e:  # la bitácora nunca debe tumbar la API
                 print(f"[audit] error escribiendo {len(batch)} filas: {e}")
+                self.dropped += len(batch)      # perdidas igual que con la cola llena: dispara la alerta (D2-11)
                 con = None
             finally:
                 for _ in batch:

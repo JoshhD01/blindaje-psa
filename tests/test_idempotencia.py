@@ -56,10 +56,11 @@ def test_si_la_calificacion_falla_se_puede_reintentar(motor):
     def rota(txn, ts):
         raise RuntimeError("Valkey no respondió")
     buena, motor._calificar = motor._calificar, rota
-    with pytest.raises(RuntimeError):
-        motor.score(dict(TXN))
+    motor.scorer, motor.audit = type("S", (), {"version": "m-1"})(), None
+    falla = {**TXN, "dispositivo_nuevo": 0, "cambio_clave_24h": 0, "cambio_sim_48h": 0, "ip_departamento_distinto": 0}
+    assert motor.score(falla)["degradada"] is True           # D2-11: decisión de degradación, no un 500
     motor._calificar = buena
-    assert motor.score(dict(TXN))["repetida"] is False      # la reserva se liberó
+    assert motor.score(falla)["repetida"] is False          # la reserva se liberó
 
 
 def test_operacion_en_curso_no_se_califica_dos_veces(motor):

@@ -1,0 +1,45 @@
+# Alertas de BLINDAJE PSA (D2-11). Se ven en http://127.0.0.1:9090/alerts. Sin Alertmanager: no hay un destino
+# real (correo, Slack) en el MVP; conectarlo es agregar el servicio y `alerting:` en prometheus.yml.
+groups:
+  - name: blindaje
+    rules:
+      - alert: DecisionesDegradadas
+        expr: increase(blindaje_degradadas_total[5m]) > 0
+        labels: {severidad: critica}
+        annotations:
+          resumen: "{{ $labels.instancia }}: el motor no pudo calificar y respondió con la decisión de degradación"
+          accion: "Revisar Valkey, el modelo y los logs de la API (blindaje.engine). Las detenidas van a la cola."
+
+      - alert: BitacoraPierdeFilas
+        expr: increase(blindaje_bitacora_descartadas[5m]) > 0
+        labels: {severidad: critica}
+        annotations:
+          resumen: "{{ $labels.instancia }}: la bitácora perdió {{ $value }} filas (cola llena o error al escribir)"
+          accion: "Revisar SQLite/Postgres. Las decisiones se tomaron, pero no quedó su registro para auditoría."
+
+      - alert: EventosNoAplicados
+        expr: increase(blindaje_eventos_fallidos_total[5m]) > 0
+        labels: {severidad: alta}
+        annotations:
+          resumen: "{{ $labels.instancia }}: lotes de eventos de sesión respondidos con 503"
+          accion: "El orquestador debe reintentarlos con los mismos id_evento; revisar el estado vivo."
+
+      - alert: ReglasSinEvaluar
+        expr: increase(blindaje_reglas_fallidas_total[5m]) > 0
+        labels: {severidad: critica}
+        annotations:
+          resumen: "{{ $labels.instancia }}: decisiones tomadas sin reglas duras (ni OPA ni el respaldo)"
+
+      - alert: ReglasEnRespaldo
+        expr: increase(blindaje_reglas_respaldo_total[5m]) > 0
+        for: 1m
+        labels: {severidad: media}
+        annotations:
+          resumen: "{{ $labels.instancia }}: OPA no responde; las reglas corren en Python"
+
+      - alert: LatenciaP99Alta
+        expr: histogram_quantile(0.99, sum by (le, instancia) (rate(blindaje_decision_seconds_bucket[5m]))) > 0.3
+        for: 2m
+        labels: {severidad: alta}
+        annotations:
+          resumen: "{{ $labels.instancia }}: p99 de la decisión {{ $value | humanizeDuration }} (meta 300 ms)"
