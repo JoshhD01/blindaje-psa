@@ -358,52 +358,6 @@ function Latencia({ r }: { r: Resumen }) {
   );
 }
 
-function Evaluacion({ r }: { r: Resumen }) {
-  const ev = r.evaluacion;
-  if (!ev) return null;
-  const celdas = [
-    { nombre: "Falsos positivos", nuevo: porcentaje(ev.blindaje.falsos_positivos_pct), viejo: porcentaje(ev.motor_actual.falsos_positivos_pct) },
-    { nombre: "Fraude detectado", nuevo: porcentaje(ev.blindaje.fraude_detectado_pct), viejo: porcentaje(ev.motor_actual.fraude_detectado_pct) },
-    { nombre: "Monto de fraude protegido", nuevo: porcentaje(ev.blindaje.monto_protegido_pct, 2), viejo: porcentaje(ev.motor_actual.monto_protegido_pct) },
-    { nombre: "Alertas para analistas", nuevo: miles(ev.blindaje.alertas), viejo: miles(ev.motor_actual.alertas) },
-  ];
-  return (
-    <Panel titulo="Evaluación oficial frente al motor actual" der={<span>{ev.ventana}, medida por {ev.medido_por}. No cambia con el periodo.</span>}>
-      <div className="fila-mitades">
-        <div className="franja dos">
-          {celdas.map((c) => (
-            <div key={c.nombre}>
-              <div className="etiqueta">{c.nombre}</div>
-              <div className="cifra num mt-1">{c.nuevo}</div>
-              <div className="antes num">Motor actual: {c.viejo}</div>
-            </div>
-          ))}
-        </div>
-        <div className="desliza">
-          <table className="tabla">
-            <thead>
-              <tr>
-                <th>Detección por modalidad</th>
-                <th className="der">Motor actual</th>
-                <th className="der">BLINDAJE PSA</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ev.por_modalidad.map((m) => (
-                <tr key={m.modalidad} style={{ cursor: "default" }}>
-                  <td>{m.modalidad}</td>
-                  <td className="der num muted">{porcentaje(m.motor_actual_pct)}</td>
-                  <td className="der num font-medium">{porcentaje(m.blindaje_pct)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </Panel>
-  );
-}
-
 function Carga() {
   return (
     <div className="rejilla" aria-busy="true">
@@ -519,7 +473,6 @@ export function Inicio() {
             <Latencia r={r} />
             <Reparto r={r} />
           </div>
-          <Evaluacion r={r} />
           {r.motor.sin_motor_de_reglas > 0 && (
             <p className="aviso-dev">{contar(r.motor.sin_motor_de_reglas, "decisión", "decisiones")} del periodo se tomaron sin respuesta del motor de reglas: decidió solo el modelo.</p>
           )}
